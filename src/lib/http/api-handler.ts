@@ -32,7 +32,7 @@ import {
 } from "./auth";
 import { checkRateLimit } from "./rate-limit";
 import { appendVary, internalError, json, options, text } from "./responses";
-import { getStorage } from "./storage";
+import { getStorage, resolveStorage } from "./storage";
 import { renderAdminMetrics } from "./admin-view";
 
 const SERVICE_UNAVAILABLE = { error: "Service is not configured" };
@@ -594,7 +594,6 @@ async function applyEmbeddingBatch(
 }
 
 async function handleCron(request: Request, storage: PostgresStorage): Promise<Response> {
-	if (!cronAuthorized(request)) return json(request, { error: "Unauthorized" }, 401);
 	const sql = storage.getSql();
 	const budgetMs = 18_000;
 	const started = Date.now();
@@ -692,10 +691,14 @@ export async function handleApiRequest(
 		if (segments[0] === "health") return json(request, { error: "Not found" }, 404);
 		if (segments[0] === "funnel" && segments[1] === "install-cta" && request.method === "POST") {
 			const storage = dependencies && "storage" in dependencies ? dependencies.storage : getStorage();
+			if (!storage && resolveStorage()?.kind === "d1") return json(request, SERVICE_UNAVAILABLE, 503);
 			return handleFunnel(request, storage || undefined);
 		}
 		if (segments[0] === "demo" && segments[1] === "sitemap" && request.method === "GET") {
 			return handleDemoSitemap(request);
+		}
+		if (segments.length === 1 && segments[0] === "cron" && request.method === "GET" && !cronAuthorized(request)) {
+			return json(request, { error: "Unauthorized" }, 401);
 		}
 		const injected = dependencies && "storage" in dependencies ? dependencies.storage : undefined;
 		const storageOrResponse = dependencies && "storage" in dependencies

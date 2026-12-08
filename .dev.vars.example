@@ -1,7 +1,7 @@
-# Runtime inputs for local Wrangler or the Deploy to Cloudflare wizard.
+# Runtime inputs for local Wrangler. The Worker uses native APP_DB; it never
+# reads DATABASE_URL/POSTGRES_URL for storage. Apply D1 migrations separately.
 # Replace every placeholder. Never commit the real .dev.vars file.
 APP_BASE_URL="https://agent404.example.com"
-DATABASE_URL="postgresql://USER:PASSWORD@NEON_HOST/DATABASE?sslmode=require"
 AUTH0_DOMAIN="YOUR_TENANT.auth0.com"
 AUTH0_CLIENT_ID="REPLACE_ME"
 AUTH0_CLIENT_SECRET="REPLACE_ME"

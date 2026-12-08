@@ -1,11 +1,10 @@
-import { getDatabaseUrl } from "../../config";
 import { readResendConfig, sendOtpEmail } from "../email";
-import { PostgresOtpStore, type OtpStore } from "../../storage/otp";
+import { OTP_RESEND_COOLDOWN_MS, type OtpChallengeStore } from "../../storage/otp-challenge";
+import { getOtpChallengeStore } from "../http/storage";
 import { readAuth0Config } from "../../auth/config";
 import { findOrCreateUser } from "../../auth/mgmt";
 import {
 	OTP_MAX_ATTEMPTS,
-	OTP_TTL_MS,
 	OtpFlowError,
 	clearSessionCookieString,
 	generateOtp,
@@ -23,16 +22,14 @@ import { apiHeaders } from "../http/responses";
 import { requireSameOrigin } from "../http/auth";
 import { renderLoginPage } from "./login-view";
 
-let injectedOtpStore: OtpStore | null = null;
+let injectedOtpStore: OtpChallengeStore | null = null;
 
-export function __setNextOtpStoreForTests(store: OtpStore | null): void {
+export function __setNextOtpStoreForTests(store: OtpChallengeStore | null): void {
 	injectedOtpStore = store;
 }
 
-function otpStore(): OtpStore | null {
-	if (injectedOtpStore) return injectedOtpStore;
-	const databaseUrl = getDatabaseUrl();
-	return databaseUrl ? new PostgresOtpStore(databaseUrl) : null;
+function otpStore(): OtpChallengeStore | null {
+	return injectedOtpStore ?? getOtpChallengeStore();
 }
 
 function html(request: Request, body: string, status = 200, headers?: HeadersInit): Response {
@@ -66,22 +63,25 @@ async function readForm(request: Request): Promise<Record<string, string>> {
 	return Object.fromEntries(params.entries());
 }
 
-const RESEND_COOLDOWN_MS = 30_000;
-
-async function sendCode(store: OtpStore, email: string): Promise<string | null> {
-	const pending = await store.getOtp(email);
-	if (pending && Date.now() - pending.createdAt.getTime() < RESEND_COOLDOWN_MS) {
-		const wait = Math.ceil((RESEND_COOLDOWN_MS - (Date.now() - pending.createdAt.getTime())) / 1000);
-		return `Please wait ${wait}s before requesting another code.`;
-	}
+async function sendCode(store: OtpChallengeStore, email: string): Promise<string | null> {
 	const emailConfig = readResendConfig(undefined);
 	if (!emailConfig) return null;
 	const code = generateOtp();
 	try {
-		await store.saveOtp(email, hashOtp(code), new Date(Date.now() + OTP_TTL_MS));
-		await sendOtpEmail(emailConfig, email, code);
+		const generation = await store.issueChallenge(email, hashOtp(code));
+		if (!generation) {
+			const pending = await store.readChallenge(email);
+			const remaining = pending ? OTP_RESEND_COOLDOWN_MS - (Date.now() - pending.createdAt.getTime()) : 0;
+			const wait = Math.max(1, Math.ceil(remaining / 1000));
+			return `Please wait ${wait}s before requesting another code.`;
+		}
+		try {
+			await sendOtpEmail(emailConfig, email, code);
+		} catch (error) {
+			await store.clearChallenge(email, generation).catch(() => undefined);
+			throw error;
+		}
 	} catch (error) {
-		await store.deleteOtp(email).catch(() => undefined);
 		return pageError(error, "We couldn't send the code. Try again.");
 	}
 	return null;
@@ -125,23 +125,24 @@ export async function verifyLoginCode(request: Request): Promise<Response> {
 	}));
 	const store = otpStore();
 	if (!store) return signInUnavailable(request);
-	const pending = await store.getOtp(email);
-	if (!pending) return html(request, renderLoginPage({
-		state: "code", email, error: "That code has expired or was already used. Request a new code if needed.", returnTo,
-	}));
-	if (pending.expiresAt.getTime() <= Date.now()) {
-		await store.deleteOtp(email).catch(() => undefined);
-		return html(request, renderLoginPage({ state: "code", email, error: "That code has expired. Request a new code.", returnTo }));
-	}
-	if (!verifyOtp(code, pending.codeHash)) {
-		const attempts = await store.incrementAttempts(email);
-		if (attempts >= OTP_MAX_ATTEMPTS) {
-			await store.deleteOtp(email).catch(() => undefined);
-			return html(request, renderLoginPage({ state: "code", email, error: "Too many incorrect attempts. Request a new code to try again.", returnTo }));
+	const codeError = (error: string) => html(request, renderLoginPage({ state: "code", email, error, returnTo }));
+	const expiredOrUsed = "That code has expired or was already used. Request a new code if needed.";
+	const tooMany = "Too many incorrect attempts. Request a new code to try again.";
+	try {
+		const pending = await store.readChallenge(email);
+		if (!pending) return codeError(expiredOrUsed);
+		if (pending.expiresAt.getTime() <= Date.now()) return codeError("That code has expired. Request a new code.");
+		if (pending.attempts >= OTP_MAX_ATTEMPTS) return codeError(tooMany);
+		if (!verifyOtp(code, pending.codeHash)) {
+			const attempts = await store.recordChallengeFailure(email, pending.generation);
+			if (attempts === null) return codeError(expiredOrUsed);
+			return codeError(attempts >= OTP_MAX_ATTEMPTS ? tooMany : "That code isn't right. Check the email and try again.");
 		}
-		return html(request, renderLoginPage({ state: "code", email, error: "That code isn't right. Check the email and try again.", returnTo }));
+		if (!await store.consumeChallenge(email, pending.generation)) return codeError(expiredOrUsed);
+	} catch (error) {
+		console.error("[login] challenge verification failed:", error);
+		return signInUnavailable(request);
 	}
-	await store.deleteOtp(email).catch(() => undefined);
 	let identity: OtpIdentity;
 	try {
 		const user = await findOrCreateUser(config, email);

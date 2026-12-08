@@ -31,7 +31,7 @@ While the core engine is open source, running 404 recovery in production require
 | **Setup Time** | **&lt; 60 seconds** (copy 3 lines of middleware) | 45+ minutes (DB, Auth0, cron, keys) |
 | **Sitemap Crawling** | **Daily sync &amp; edge index** | Manual cron triggers and SAX parser setup |
 | **Vector Embeddings** | **Managed high-dimensional embeddings** | Requires OpenAI or OpenRouter API keys |
-| **Database &amp; Infra** | **Zero database or vector store to manage** | Provision Neon Postgres + `pgvector` |
+| **Database &amp; Infra** | **No database for customers to manage** | Next.js/Vercel: Postgres + `pgvector`. Native Workers D1: [local login milestone only](#cloudflare-workers-native-d1--local-preview). |
 | **Edge Performance** | **Sub-25ms global edge suggestion cache** | Self-managed multi-region routing |
 | **Agent Analytics** | **Live dashboard (Cursor, Claude, ChatGPT, Perplexity)** | Build custom telemetry logging |
 | **Maintenance** | **Zero ops (automatic upgrades)** | Ongoing infrastructure and key maintenance |
@@ -249,83 +249,55 @@ Or view a live interactive report at **[agent404.bharath.sh/demo](https://agent4
 
 ---
 
-## Self-host the app on Cloudflare Workers
+## Cloudflare Workers native D1 — local preview
 
-Deploy the full Next.js app (dashboard, auth, API, crawler, and static assets) to your own Worker with OpenNext. This is separate from the hosted service and from the `@agent404/cloudflare` adapter for **customer sites**. The button sets up the Worker and Workers Builds, not the external services or scheduler.
+**Do not deploy this milestone to a serving instance.** The OpenNext Worker uses native D1 for one-time login codes only. Sites and keys, dashboard, reports, recovery, telemetry, and authorized maintenance are not yet ported; their data-backed routes fail with `503`, rather than read Neon or show empty data. Homepage, health, assets, and preflight still work. Signed-out dashboard requests on a bound Worker can reach login, but successful login does not make the dashboard available. This does not change the `@agent404/cloudflare` adapter for customer sites.
+
+### Local preview (Node.js 24)
+
+From the repository root with no real runtime credentials present:
+
+```bash
+npm ci
+npm run build:workers
+state="$(mktemp -d)"
+npx wrangler d1 migrations apply agent-404 --config wrangler.jsonc --env '' --local --persist-to "$state"
+npx wrangler d1 migrations apply agent-404 --config wrangler.jsonc --env '' --local --persist-to "$state"  # no-op
+npm run preview:workers -- --config wrangler.jsonc --local-protocol https --persist-to "$state"
+# After stopping preview:
+rm -rf "$state"
+npm run test:workers  # fresh local state and outbound Auth0/Resend fixtures (macOS/Linux)
+```
+
+`APP_DB` is declared by name, without an account database ID. Wrangler 4.171.1 resolves it for local migration and preview; the checked-in config also packages with `npx wrangler deploy --config wrangler.jsonc --env '' --dry-run --outdir "$(mktemp -d)"`. Readiness in the proxy checks the binding, not schema or database health. Build, startup, preview, and deploy do **not** apply migrations. For an intentionally isolated service-backed login preview, copy [`.dev.vars.example`](.dev.vars.example) to `.dev.vars`, replace the placeholders and set `APP_BASE_URL` to the direct preview origin. Remove `.dev.vars` before running the fixture suite. Do not pass runtime secrets through build variables, `NEXT_PUBLIC_*`, build `.env*` files, or git.
+
+### Node.js / Vercel self-hosting
+
+The full app on plain Next still uses `DATABASE_URL` (or `POSTGRES_URL`) with Postgres and `pgvector`. After provisioning an isolated database, set the connection string in your runtime environment and apply its **Postgres-only** ledger with `npm run db:migrate` before `npm run dev`, `npm run build`, or `npm run deploy:vercel`. It does not apply SQLite migrations. Lexical recovery is available without embedding credentials; the optional Postgres vector path uses 768-dimensional embeddings via `EMBEDDING_API_KEY`, `EMBEDDING_API_URL`, and `EMBEDDING_MODEL`.
+
+### Future staging and cutover (operator only, after parity)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bharath31/agent-404)
 
-### 1. Prepare the instance
-
-- Use Node.js 24 LTS for the Workers build and local tooling (tested on 24.22.1, the Workers Builds default at validation). OpenNext's Node.js `proxy.ts` support is experimental. Check [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) for SSR and crawling; prefer Paid for a production crawler and confirm CPU, subrequests, and startup limits before enabling traffic.
-- Provision a **separate Neon Postgres database or branch** with `pgvector` available and permission to enable it. The app does not use D1 or Vectorize.
-- Create a **separate Auth0 Regular Web Application**. Grant its client `read:users` and `create:users` on the Auth0 Management API. Enable the `Username-Password-Authentication` database connection for that client so the app can create users. Add the instance origin (and any return URLs you use) to the app's Allowed Logout URLs. The app issues and verifies its own OTP and sends it via **Resend**, not via Auth0 email templates.
-- In Resend, verify a sender domain and create a sending key. Choose the final, direct HTTPS origin of the Worker (`workers.dev` or a custom domain), without a path or redirect. Redirects can break browser preflight.
-
-Use [`.dev.vars.example`](.dev.vars.example) as the runtime input checklist:
-
-| Input | Where to set it | Value |
-|---|---|---|
-| `DATABASE_URL` | Worker secret | Connection string for the isolated Neon database |
-| `AUTH0_CLIENT_SECRET` | Worker secret | Auth0 app client secret |
-| `AUTH0_SESSION_ENCRYPTION_KEY` | Worker secret | Random value of at least 32 characters (e.g. `openssl rand -hex 32`) |
-| `RESEND_API_KEY` | Worker secret | Resend sending key |
-| `CRON_SECRET` | Worker secret | Separate random bearer credential; it also grants access to operator endpoints |
-| `APP_BASE_URL` | Worker runtime variable | Final HTTPS instance origin; takes precedence over legacy `BASE_URL`. If neither is set, the app uses the hosted origin. |
-| `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID` | Worker runtime variables | Auth0 tenant hostname (no scheme) and app client ID |
-| `RESEND_FROM` | Worker runtime variable | Verified sender, e.g. `agent-404 <otp@your-domain.example>` |
-
-Lexical matching works without embeddings. For vector matching, add `EMBEDDING_API_KEY` as a runtime secret for an OpenAI-compatible embeddings API that supports 768 dimensions. The defaults target OpenRouter with `openai/text-embedding-3-small`; set `EMBEDDING_API_URL` and `EMBEDDING_MODEL` to use another provider. If using the optional Workers AI REST integration (`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` at runtime), issue a separate inference-scoped token; do not reuse a deployment token. Keep runtime secrets out of Workers **Build Variables and Secrets**, `NEXT_PUBLIC_*`, build `.env*` files, git, and logs.
-
-### 2. Build, preview, and migrate from the repository root
+The button sets up the Worker and Workers Builds. Where automatic resource provisioning is available, Wrangler can provision the named D1 resource for an ID-less binding. The button does not apply migrations, set up Auth0 or Resend, install a cron schedule, or import records. The wizard and remote provisioning have **not** been exercised for this milestone. Do not use the button on this revision for production. Use Node.js 24 and the repository root when the release is ready, and confirm the `APP_DB` binding actually points at the intended staging database. If auto-provisioning is unavailable, create an isolated D1 database and copy `wrangler.jsonc` to the ignored `wrangler.account.jsonc` in the repository root. Set the account's staging Worker `name`, the `APP_DB` entry's `database_name` (e.g. `agent-404-staging`), and its real `database_id` there. Do not check it in. With explicit operator approval and credentials, the migration and ledger check would be:
 
 ```bash
-git clone https://github.com/bharath31/agent-404.git
-cd agent-404
-npm ci
-npm run build:workers
-npm run test:workers     # local HTTPS workerd smoke (macOS/Linux), no services
-npm run preview:workers  # local workerd, normally http://localhost:8787
+npx wrangler d1 migrations apply agent-404-staging --config wrangler.account.jsonc --env '' --remote
+npx wrangler d1 migrations list agent-404-staging --config wrangler.account.jsonc --env '' --remote
 ```
 
-Without bindings, `/` and `/api/health` should return `200`, `/agent-404.min.js` should retain its cache and security headers, and `OPTIONS /api/suggest` should return `204` without a redirect. The dashboard and DB-backed API return controlled `503`s. The smoke also restarts the same build with dummy bindings to check the Next proxy redirect and owner origin guard. Stop preview before adding real bindings.
+Verify the ledger shows no unapplied migrations before serving authenticated traffic. Set `APP_BASE_URL`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, and `RESEND_FROM` as runtime variables, and `AUTH0_CLIENT_SECRET`, `AUTH0_SESSION_ENCRYPTION_KEY`, `RESEND_API_KEY`, and `CRON_SECRET` as runtime secrets. Auth0 needs a Regular Web Application, `read:users` and `create:users` Management API grants, an enabled `Username-Password-Authentication` connection, and allowed logout URLs that match the instance origin. Resend needs a verified sender and a sending key. The Worker does not consume `DATABASE_URL` or `POSTGRES_URL`, even if old values remain configured.
 
-Before enabling the instance, load **only the isolated `DATABASE_URL`** into your shell from a secret manager. The following commands **write to Neon**, not Cloudflare. On the second run the migration ledger should skip applied migrations. Neither build nor deploy runs migrations.
+After parity, prove real login/logout, a verified site crawl and recovery, tenant isolation, report and telemetry durability, and an authorized cron run in isolated staging. Configure one external HTTPS scheduler for `GET /api/cron` with its separate bearer and verify the schedule actually runs. Validate the workload against [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/); local workerd does not measure hosted headroom. Retain a prior Worker version and D1 recovery point. Reverting to a Worker with an unavailable Neon database is not a recovery plan.
 
-```bash
-npm run db:migrate
-npm run db:migrate
-unset DATABASE_URL
-```
-
-For service-backed local preview, copy `.dev.vars.example` to the ignored `.dev.vars`, replace the placeholders with isolated runtime values, and restart `npm run preview:workers`. Use `npm run preview:workers -- --local-protocol https` to test secure cookies; use the preview origin in `APP_BASE_URL` and the Auth0 logout allowlist when testing logout. Do not put runtime secrets in `.env.local` for a Workers build: OpenNext can embed dotenv values in the bundle. Plain Next and Vercel still use `npm run dev` and `npm run build`; the explicit Vercel deploy command is `npm run deploy:vercel`.
-
-### 3. Deploy to your account
-
-- **Button / Workers Builds:** Choose your own account and Worker name. Use the repository root (`/`), Node.js 24, build command `npm run build`, and deploy command `npm run deploy`. Keep dev dependencies installed for the build (OpenNext and Wrangler are build tools). `deploy` runs a fresh OpenNext build before the Workers upload; it does not rely on artifacts from the plain Next build or invoke Vercel. Supply the example inputs in the wizard if prompted. Otherwise set them in the Worker's runtime **Settings → Variables and Secrets**; store the secret entries as encrypted secrets. If using a custom domain, add it to this Worker and ensure `APP_BASE_URL` and the Auth0 logout allowlist match before serving traffic.
-- **Manual Wrangler path:** Set a unique Worker `name` in `wrangler.jsonc` in your own checkout. After `npm run build:workers`, preview locally and run `npx wrangler deploy --dry-run --outdir "$(mktemp -d)"` for a no-upload packaging check. Authenticate with `npx wrangler login` or your own least-privilege deployment credentials. Set the final HTTPS origin in your private `.dev.vars` (not your preview origin), then run `npm run deploy -- --secrets-file .dev.vars`. This **uploads a Worker version and its assets and sets runtime secrets** in your account. `--secrets-file` stores all supplied values as secrets, including the non-sensitive settings. Alternatively, deploy and configure runtime bindings in the dashboard before using the instance.
-
-### 4. Verify the instance and schedule crawls
-
-1. Check `/`, `/api/health`, and the public script at the final origin. Send `OPTIONS /api/suggest` with `Origin` and `Access-Control-Request-Method: POST`; expect `204`, not a redirect.
-2. Complete real OTP login and logout, check the secure rolling cookie, and confirm an owner write works from the instance origin and fails cross-origin. Register a public domain you control that is not a disposable CI smoke domain; confirm suggestions and owner reindex are blocked before verification. Verify using DNS TXT or the direct `/.well-known/agent-404.txt` response, then confirm pages are indexed **after** the verification response. Test a recovery using the generated adapter `apiBase` or script `data-api-base` pointing at your instance. With embeddings enabled, verify a stored 768-dimensional vector and a successful lookup.
-3. On the migrated instance, confirm unauthenticated `GET /api/cron` returns `401`. Test a bounded authorized run manually with `Authorization: Bearer <CRON_SECRET>`, or configure **one external HTTP scheduler** to send that header. Start at `0 3 * * *` UTC, prevent overlapping calls, protect the bearer as an admin credential, and monitor processing and backlog before increasing cadence. The button does not install a schedule; leave it manual if you do not configure one. Cron's due-site selection is **not** restricted to verified sites; suggestions, writes, and owner reindex retain separate verification gates.
-
-Next's `after()` runs request-triggered work such as the first crawl after verification and telemetry writes. It is neither cron nor a durable queue. Check that those writes complete; the initiating HTTP response does not prove they did.
-
-| Validation | Coverage |
-|---|---|
-| Plain Next and SDK/CLI | `npm run verify` and the local Playwright suite passed. |
-| Local HTTPS workerd | Credential-free routes, asset headers and preflight; dummy-binding proxy, origin, rolling-cookie, logout redirect and unauthorized cron checks passed without external services. |
-| Wrangler dry-run | Root Worker and assets bundled without an account upload. This does not validate account limits or dashboard setup. |
-| Live integrations / dashboard deployment | Not exercised. Neon migrations, real OTP, a DB-backed owner write, verified-domain crawl and `after()` persistence, recovery/embeddings, and authorized cron remain instance acceptance checks. |
+See [D1 storage milestone](docs/d1-storage.md) for conventions, retention, remaining contracts and verifiable legacy import requirements.
 
 ---
 
 ## Technology Stack
 
 - **Framework**: Next.js App Router on Node.js/Vercel or Cloudflare Workers with OpenNext
-- **Database**: Neon Postgres with `pgvector`
+- **Database**: Postgres with `pgvector` on Node.js/Vercel; native D1 login-code preview on Workers
 - **Embeddings**: High-dimensional semantic vectors (`text-embedding-3-small` / Cloudflare Workers AI)
 - **Crawler**: Streaming SAX sitemap parser with SSRF guard and DNS pinning
 - **Client Overlay**: Zero-dependency vanilla JS (<3KB gzipped)

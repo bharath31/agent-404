@@ -5,6 +5,7 @@ dist/
 .next/
 .open-next/
 .wrangler/
+wrangler.account.jsonc
 .dev.vars*
 !.dev.vars.example
 *.log

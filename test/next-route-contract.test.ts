@@ -6,6 +6,8 @@ import { handleApiRequest } from "../src/lib/http/api-handler";
 import { proxy } from "../src/proxy";
 import { loginPage, logout } from "../src/lib/auth/login-handler";
 import { renderAdminMetrics } from "../src/lib/http/admin-view";
+import { getOtpChallengeStore, getStorage, resolveStorage } from "../src/lib/http/storage";
+import { MemoryOtpStore, PostgresOtpStore } from "../src/storage/otp";
 import type { PostgresStorage } from "../src/storage/postgres";
 import type { SiteRecord } from "../src/types";
 
@@ -246,6 +248,41 @@ describe("branded auth and operator documents", () => {
 		expect(body).toContain("No data");
 		expect(body).toContain("Not enough data to evaluate");
 		expect(body).not.toContain(">0.0%<");
+	});
+});
+
+describe("Next storage selection", () => {
+	it("uses the Postgres URL alias with the same precedence as before", () => {
+		expect(getStorage()).toBeNull();
+		expect(getOtpChallengeStore()).toBeNull();
+		process.env.POSTGRES_URL = "postgresql://fixture:fixture@alias.example/db";
+		expect(resolveStorage()).toEqual({ kind: "postgres", url: process.env.POSTGRES_URL });
+		expect(getStorage()).not.toBeNull();
+		expect(getOtpChallengeStore()).toBeInstanceOf(PostgresOtpStore);
+		process.env.DATABASE_URL = "postgresql://fixture:fixture@primary.example/db";
+		expect(resolveStorage()).toEqual({ kind: "postgres", url: process.env.DATABASE_URL });
+	});
+
+	it("does not let stale memory challenge mutations invalidate a replacement", async () => {
+		vi.useFakeTimers();
+		try {
+			const store = new MemoryOtpStore();
+			const email = "fixture@example.test";
+			const [old] = await Promise.all([store.issueChallenge(email, "digest"), store.issueChallenge(email, "digest")]);
+			expect(old).not.toBeNull();
+			expect(await store.issueChallenge(email, "digest")).toBeNull();
+			vi.advanceTimersByTime(30_000);
+			const current = await store.issueChallenge(email, "digest");
+			expect(current).not.toBeNull();
+			expect(current).not.toBe(old);
+			await store.clearChallenge(email, old!);
+			expect(await store.recordChallengeFailure(email, old!)).toBeNull();
+			expect(await store.consumeChallenge(email, old!)).toBe(false);
+			expect(await store.readChallenge(email)).toMatchObject({ generation: current, attempts: 0 });
+			expect(await Promise.all([store.consumeChallenge(email, current!), store.consumeChallenge(email, current!)])).toEqual([true, false]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

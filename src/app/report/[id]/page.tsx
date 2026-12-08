@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cache, type ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { getAppBaseUrl, getDatabaseUrl } from "@/config";
-import { PostgresStorage } from "@/storage/postgres";
+import { getAppBaseUrl } from "@/config";
+import { getStorage } from "@/lib/http/storage";
 import type { StandingAuditReport } from "@/types";
 import styles from "./report.module.css";
 
@@ -12,10 +12,10 @@ export const dynamic = "force-dynamic";
 type ReportResult = { state: "ready"; report: StandingAuditReport } | { state: "missing" } | { state: "unavailable" };
 
 const loadReport = cache(async (id: string): Promise<ReportResult> => {
-	const databaseUrl = getDatabaseUrl();
-	if (!databaseUrl) return { state: "unavailable" };
+	const storage = getStorage();
+	if (!storage) return { state: "unavailable" };
 	try {
-		const report = await new PostgresStorage(databaseUrl).getAuditReport(id);
+		const report = await storage.getAuditReport(id);
 		return report ? { state: "ready", report } : { state: "missing" };
 	} catch (error) {
 		console.error("Unable to load audit report", error);
