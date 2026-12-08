@@ -650,11 +650,24 @@ export class D1Storage implements StorageAdapter {
 	getRecentRecoveryEvents(siteId: string, limit: number): Promise<RecoveryEvent[]> {
 		return this.notPorted("getRecentRecoveryEvents");
 	}
-	saveInstallProbe(probe: InstallProbe): Promise<void> {
-		return this.notPorted("saveInstallProbe");
+	async saveInstallProbe(probe: InstallProbe): Promise<void> {
+		await this.db.prepare(`INSERT INTO install_probes
+			(site_id, probed_at, probe_path, status, verdict, has_link_headers, has_json_ld, link_header, summary, source)
+			VALUES (?, ${NOW_MS}, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			.bind(probe.siteId, probe.probePath, probe.status, probe.verdict,
+				Number(probe.hasLinkHeaders), Number(probe.hasJsonLd), probe.linkHeader, probe.summary, probe.source).run();
 	}
-	getLatestInstallProbe(siteId: string): Promise<InstallProbe | null> {
-		return this.notPorted("getLatestInstallProbe");
+	async getLatestInstallProbe(siteId: string): Promise<InstallProbe | null> {
+		const row = await this.db.prepare(`SELECT * FROM install_probes WHERE site_id = ?
+			ORDER BY probed_at DESC, id DESC LIMIT 1`).bind(siteId).first<{
+			id: number; site_id: string; probed_at: number; probe_path: string; status: number;
+			verdict: InstallProbe["verdict"]; has_link_headers: number; has_json_ld: number;
+			link_header: string | null; summary: string | null; source: InstallProbe["source"];
+		}>();
+		return row ? { id: String(row.id), siteId: row.site_id, probedAt: new Date(row.probed_at).toISOString(),
+			probePath: row.probe_path, status: row.status, verdict: row.verdict,
+			hasLinkHeaders: Boolean(row.has_link_headers), hasJsonLd: Boolean(row.has_json_ld),
+			linkHeader: row.link_header, summary: row.summary, source: row.source } : null;
 	}
 	listSitesNeedingProbe(
 		limit: number,
@@ -662,16 +675,34 @@ export class D1Storage implements StorageAdapter {
 	): Promise<{ id: string; domain: string }[]> {
 		return this.notPorted("listSitesNeedingProbe");
 	}
-	getLiveInstallCount(): Promise<number> {
-		return this.notPorted("getLiveInstallCount");
+	async getLiveInstallCount(): Promise<number> {
+		const row = await this.db.prepare(`SELECT COUNT(*) AS count FROM sites s
+			WHERE s.domain NOT LIKE '%.example.com' AND s.domain NOT LIKE 'smoke-%'
+			AND EXISTS (SELECT 1 FROM pages p WHERE p.site_id = s.id AND p.last_seen > ${NOW_MS} - 604800000)
+			AND EXISTS (SELECT 1 FROM suggestion_logs l WHERE l.site_id = s.id AND l.created_at > ${NOW_MS} - 604800000)`)
+			.first<{ count: number }>();
+		return Number(row?.count ?? 0);
 	}
-	getTotalSiteCount(): Promise<number> {
-		return this.notPorted("getTotalSiteCount");
+	async getTotalSiteCount(): Promise<number> {
+		const row = await this.db.prepare("SELECT COUNT(*) AS count FROM sites").first<{ count: number }>();
+		return Number(row?.count ?? 0);
 	}
-	saveAuditReport(report: StandingAuditReport): Promise<void> {
-		return this.notPorted("saveAuditReport");
+	async saveAuditReport(report: StandingAuditReport): Promise<void> {
+		await this.db.prepare(`INSERT INTO audit_reports
+			(id, domain, created_at, score, claudebot_probe, summary, permalink, og_image_url, analysis)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`)
+			.bind(report.id, report.domain, Date.parse(report.createdAt), report.score,
+				JSON.stringify(report.claudeBotProbe), JSON.stringify(report.summary), report.permalink,
+				report.ogImageUrl, report.analysis ? JSON.stringify(report.analysis) : null).run();
 	}
-	getAuditReport(id: string): Promise<StandingAuditReport | null> {
-		return this.notPorted("getAuditReport");
+	async getAuditReport(id: string): Promise<StandingAuditReport | null> {
+		const row = await this.db.prepare("SELECT * FROM audit_reports WHERE id = ?").bind(id).first<{
+			id: string; domain: string; created_at: number; score: number; claudebot_probe: string;
+			summary: string; permalink: string; og_image_url: string; analysis: string | null;
+		}>();
+		return row ? { id: row.id, domain: row.domain, createdAt: new Date(row.created_at).toISOString(),
+			score: row.score, claudeBotProbe: JSON.parse(row.claudebot_probe), summary: JSON.parse(row.summary),
+			permalink: row.permalink, ogImageUrl: row.og_image_url,
+			analysis: row.analysis ? JSON.parse(row.analysis) : null } : null;
 	}
 }

@@ -14,7 +14,7 @@ This is not a cutover or a data migration. Native `APP_DB` is the only storage s
 
 ## Active storage inventory and remaining gates
 
-The request-scoped factory, OTP, parts of sites and pages, durable funnel events, and raw suggestion logs with label precision are implemented. Suggestion counts currently scan retained raw rows; no rollup or pruning is implemented, so this is not an operational retention or scaling design. The active app adapter interface and typed maintenance are incomplete. These are the consumers and tests needed before serving traffic:
+The request-scoped factory, OTP, parts of sites and pages, durable funnel events, raw suggestion logs with label precision, public audit report storage, install probe storage, and live/total site counts are implemented. Report routes and probe behavior still need integrated built-Worker contracts. Suggestion counts currently scan retained raw rows; no rollup or pruning is implemented, so this is not an operational retention or scaling design. The active app adapter interface and typed maintenance are incomplete. These are the consumers and tests needed before serving traffic:
 
 | Consumer | Methods or data | Still required on D1 |
 |---|---|---|

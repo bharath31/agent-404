@@ -14,6 +14,25 @@ export async function testD1Funnel({ config, state }) {
 	try {
 		let db = platform.env[binding];
 		let storage = new D1Storage(db);
+		const site = await storage.createSite("observations.invalid", "owner-observations");
+		const other = await storage.createSite("other-observations.invalid", "owner-other");
+		const report = {
+			id: "durable-report", domain: site.domain, createdAt: new Date().toISOString(), score: 42,
+			claudeBotProbe: { status: "test" }, summary: { status: "warning", recommendation: "test", crawlerAccessible: true, linkHeadersConfigured: false, jsonLdConfigured: false },
+			permalink: "/report/durable-report", ogImageUrl: "/og.svg", analysis: { brokenLinks: [], orphanPages: [] },
+		};
+		await storage.saveAuditReport(report);
+		await storage.saveAuditReport({ ...report, score: 99 });
+		await storage.saveInstallProbe({ id: "ignored", siteId: site.id, probedAt: report.createdAt,
+			probePath: "/missing", status: 404, verdict: "recovered_404", hasLinkHeaders: true,
+			hasJsonLd: false, linkHeader: "<https://example.org/>; rel=\"alternate\"", summary: "ok", source: "manual" });
+		assert.equal(await storage.getLatestInstallProbe(other.id), null);
+		assert.ok((await storage.getTotalSiteCount()) >= 2);
+		const liveBefore = await storage.getLiveInstallCount();
+		await storage.upsertPage(site.id, { url: `https://${site.domain}/page`, title: "Page", description: "", headings: [] });
+		assert.equal(await storage.getLiveInstallCount(), liveBefore);
+		await storage.recordSuggestionServed(site.id, "/missing", [`https://${site.domain}/page`]);
+		assert.equal(await storage.getLiveInstallCount(), liveBefore + 1);
 		const initial = await storage.getFunnelMetrics();
 		await storage.recordFunnelEvent("audit_started", "funnel.example", { source: "contract" });
 		await storage.recordFunnelEvent("audit_started", "funnel.example");
@@ -26,6 +45,14 @@ export async function testD1Funnel({ config, state }) {
 		platform = await start();
 		db = platform.env[binding];
 		storage = new D1Storage(db);
+		assert.deepEqual(await storage.getAuditReport(report.id), report);
+		assert.equal(await storage.getAuditReport("missing-report"), null);
+		const probe = await storage.getLatestInstallProbe(site.id);
+		assert.equal(probe.siteId, site.id);
+		assert.equal(probe.verdict, "recovered_404");
+		assert.equal(probe.hasLinkHeaders, true);
+		assert.equal(probe.hasJsonLd, false);
+		assert.equal(await storage.getLatestInstallProbe(other.id), null);
 		const metrics = await storage.getFunnelMetrics();
 		assert.equal(metrics.totalAuditsStarted, initial.totalAuditsStarted + 2);
 		assert.equal(metrics.totalAuditsCompleted, initial.totalAuditsCompleted + 1);
