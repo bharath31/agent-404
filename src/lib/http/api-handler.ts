@@ -149,7 +149,7 @@ async function handleSites(request: Request, segments: string[], storage: Storag
 	} else if (request.method === "GET" && segments.length === 3 && segments[2] === "stats") {
 		const site = await storage.getSite(segments[1]);
 		if (!site || site.ownerSub !== owner.ownerSub) response = json(request, { error: "Site not found" }, 404, limit.headers);
-		else response = json(request, { siteId: site.id, domain: site.domain, verified: Boolean(site.verifiedAt), ...(await storage.getStats(site.id)) }, 200, limit.headers);
+		else response = json(request, { siteId: site.id, domain: site.domain, verified: Boolean(site.verifiedAt), ...(await storage.getStats(site.id, site)) }, 200, limit.headers);
 	} else if (request.method === "POST" && segments.length === 3 && segments[2] === "reindex") {
 		const site = await storage.getSite(segments[1]);
 		if (!site || site.ownerSub !== owner.ownerSub) response = json(request, { error: "Site not found" }, 404, limit.headers);
@@ -338,7 +338,7 @@ async function handleRegister(request: Request, storage: StorageAdapter): Promis
 	}, auth.site);
 	schedule(() => recordFollowOnFetch(storage, auth.siteId, body.url as string, undefined, undefined, auth.site));
 	if (!result.skipped) schedule(async () => {
-		const stats = await storage.getStats(auth.siteId);
+		const stats = await storage.getStats(auth.siteId, auth.site, request.headers.get("x-api-key") || undefined);
 		if (stats.pageCount === 1) await trackFunnelEvent(storage, "install_verified", auth.site.domain, { siteId: auth.siteId, url: body.url }, auth.site);
 	});
 	return json(request, { ok: true, skipped: result.skipped }, 200, limit.headers);
@@ -350,7 +350,7 @@ type SuggestionPayload = {
 	jsonLd: unknown;
 };
 
-async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string, snapshot?: SiteRecord): Promise<SuggestionPayload> {
+async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string, snapshot?: SiteRecord, credential?: string): Promise<SuggestionPayload> {
 	const deadUrl = normalizeDeadUrl(rawUrl);
 	// D1 site IDs survive reclaim. Do not share cache entries across ownership
 	// generations; disable this best-effort cache until it can be validated
@@ -370,8 +370,8 @@ async function generateSuggestions(storage: StorageAdapter, siteId: string, rawU
 		if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
 	}
 	if (!pages) {
-		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl), snapshot });
-		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500, snapshot });
+		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl), snapshot, credential });
+		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500, snapshot, credential });
 	}
 	const suggestions = findSuggestions(deadUrl, pages, deadUrlEmbedding);
 	const payload = { deadUrl, suggestions, jsonLd: buildJsonLd(suggestions) };
@@ -409,10 +409,10 @@ async function handleSuggest(request: Request, storage: StorageAdapter): Promise
 		return json(request, { error: request.method === "GET" ? "url query parameter is required" : "url is required" }, 400, limit.headers);
 	}
 	if (url.length > 2048) return json(request, { error: "url too long" }, 400, limit.headers);
-	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined, auth.site);
+	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined, auth.site, request.headers.get("x-api-key") || undefined);
 	const headers = new Headers(limit.headers);
 	appendVary(headers, "Accept, Origin, x-api-key");
-	headers.set("Cache-Control", request.method === "GET"
+	headers.set("Cache-Control", storage instanceof D1Storage ? "private, no-store" : request.method === "GET"
 		? "public, max-age=60, s-maxage=300, stale-while-revalidate=60"
 		: "private, no-cache");
 	if (payload.suggestions.length) {
@@ -426,7 +426,7 @@ async function handleAnalyze(request: Request, storage: StorageAdapter): Promise
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write", true);
 	if (auth instanceof Response) return addHeaders(auth, limit.headers);
-	const pages = await storage.getPages(auth.siteId, { snapshot: auth.site });
+	const pages = await storage.getPages(auth.siteId, { snapshot: auth.site, credential: request.headers.get("x-api-key") || undefined });
 	if (!pages.length) return json(request, { error: "No pages indexed for this site" }, 400, limit.headers);
 	return json(request, await analyzeSite(pages.map((page) => ({ url: page.url, title: page.title })), auth.site.domain), 200, limit.headers);
 }
@@ -436,7 +436,7 @@ async function handleInstallStatus(request: Request, storage: StorageAdapter): P
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write");
 	if (auth instanceof Response) return addHeaders(auth, limit.headers);
-	const stats = await storage.getStats(auth.siteId);
+	const stats = await storage.getStats(auth.siteId, auth.site, request.headers.get("x-api-key") || undefined);
 	const domainVerified = Boolean(auth.site.verifiedAt);
 	const installVerified = stats.pageCount > 0;
 	const warning = installVerified ? null : domainVerified

@@ -170,6 +170,7 @@ export async function testD1Pages({ config, state }) {
 		fetches.length = 0;
 		const get = await suggestRequest("https://pages.example/guide/pricing");
 		assert.equal(get.status, 200);
+		assert.equal(get.headers.get("cache-control"), "private, no-store");
 		const body = await get.json();
 		assert.equal(body.deadUrl, "https://pages.example/guide/pricing");
 		assert(body.suggestions.length > 0);
@@ -190,6 +191,30 @@ export async function testD1Pages({ config, state }) {
 		);
 		assert.equal(post.status, 200);
 		assert.deepEqual(fetches, []);
+
+		// Prime the suggestion path, then transfer the site immediately after key
+		// authentication. Neither an application cache hit nor the fallback read
+		// may return the new owner's page to the old key.
+		const cacheSite = await storage.createSite("cache-race.example", "cache-old");
+		await storage.markVerified(cacheSite.id);
+		await storage.upsertPage(cacheSite.id, { url: "https://cache-race.example/old-guide", title: "old guide", description: "", headings: "[]" });
+		const cacheRequest = (adapter, key) => handleApiRequest(new Request("https://agent404.test/api/suggest?url=https%3A%2F%2Fcache-race.example%2Fguide", { headers: { "x-api-key": key } }), ["suggest"], { storage: adapter });
+		const warm = await cacheRequest(storage, cacheSite.apiKey);
+		assert.equal(warm.headers.get("cache-control"), "private, no-store");
+		assert((await warm.json()).suggestions.some(item => item.url.includes("old-guide")));
+		class ReclaimAfterAuth extends D1Storage {
+			async getSiteByKey(key) {
+				const found = await super.getSiteByKey(key);
+				await db.prepare("UPDATE sites SET owner_sub = 'cache-new', verification_token = 'cache-new-generation', api_key = 'key_cache_new' WHERE id = ?").bind(cacheSite.id).run();
+				await db.prepare("DELETE FROM pages WHERE site_id = ?").bind(cacheSite.id).run();
+				await storage.upsertPage(cacheSite.id, { url: "https://cache-race.example/new-guide", title: "new guide", description: "", headings: "[]" });
+				return found;
+			}
+		}
+		const staleResponse = await cacheRequest(new ReclaimAfterAuth(db), cacheSite.apiKey);
+		assert.deepEqual((await staleResponse.json()).suggestions, []);
+		const fresh = await cacheRequest(storage, "key_cache_new");
+		assert((await fresh.json()).suggestions.some(item => item.url.includes("new-guide")));
 
 		// --- unverified sites cannot crawl or serve recovery --------------------------------
 		const unverified = await storage.createSite("unverified.example", "auth0|owner");

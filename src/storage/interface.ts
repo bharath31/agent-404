@@ -53,8 +53,8 @@ export interface StorageAdapter {
 	listSiteSummaries(ownerSub: string): Promise<SiteSummary[]>;
 	claimSite(domain: string, apiKey: string, ownerSub: string): Promise<SiteRecord | null>;
 	getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null>;
-	getActivityPage(siteId: string, opts?: ActivityPageOptions): Promise<ActivityPage>;
-	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions): Promise<IndexedPagePage>;
+	getActivityPage(siteId: string, opts?: ActivityPageOptions, snapshot?: SiteRecord): Promise<ActivityPage>;
+	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions, snapshot?: SiteRecord): Promise<IndexedPagePage>;
 	getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null>;
 	getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null>;
 	rotateSiteKey(
@@ -88,7 +88,7 @@ export interface StorageAdapter {
 		})[],
 		embeddings?: (number[] | null)[],
 	): Promise<void>;
-	getPages(siteId: string, opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord }): Promise<PageRecord[]>;
+	getPages(siteId: string, opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord; credential?: string }): Promise<PageRecord[]>;
 	getPageContentHash(siteId: string, url: string, snapshot?: SiteRecord): Promise<string | null>;
 	touchPage(siteId: string, url: string, snapshot?: SiteRecord): Promise<void>;
 	searchByEmbedding(siteId: string, embedding: number[], limit: number): Promise<PageRecord[]>;
@@ -102,7 +102,7 @@ export interface StorageAdapter {
 		matchTypes?: string,
 		snapshot?: SiteRecord,
 	): Promise<void>;
-	getStats(siteId: string): Promise<SiteStats>;
+	getStats(siteId: string, snapshot?: SiteRecord, credential?: string): Promise<SiteStats>;
 	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]>;
 	getMatchQualityStats(siteId: string): Promise<MatchQualityStats>;
 

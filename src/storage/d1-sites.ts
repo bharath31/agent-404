@@ -400,9 +400,9 @@ export class D1Storage implements StorageAdapter {
 	// --- Not yet ported. These fail closed (503) rather than fabricating data. ---
 
 	async listSiteSummaries(ownerSub: string): Promise<SiteSummary[]> {
-		const rows = await this.db.prepare(`SELECT id, domain, verified_at, created_at FROM sites WHERE owner_sub = ?`).bind(ownerSub).all<SiteRow>();
+		const rows = await this.db.prepare(`SELECT * FROM sites WHERE owner_sub = ?`).bind(ownerSub).all<SiteRow>();
 		const summaries = await Promise.all((rows.results ?? []).map(async (row) => {
-			const data = await this.dashboardMetrics(row.id);
+			const data = await this.dashboardMetrics(this.mapSiteRow(row));
 			return { id: row.id, domain: row.domain, status: dashboardSiteStatus({ verified: !!row.verified_at, pageCount: data.pages, probeVerdict: data.probe?.verdict ?? null }),
 				verified: !!row.verified_at, pageCount: data.pages, suggestions30d: data.suggestions,
 				recoveryRate30d: data.total ? Math.round(data.recovered / data.total * 1000) / 1000 : null,
@@ -411,24 +411,25 @@ export class D1Storage implements StorageAdapter {
 		return summaries.sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 	}
 
-	private async dashboardMetrics(siteId: string) {
+	private async dashboardMetrics(site: SiteRecord) {
+		const guard = this.generationGuard(site);
 		const row = await this.db.prepare(`SELECT
 			(SELECT COUNT(*) FROM pages WHERE site_id = ?1) pages,
 			(SELECT COUNT(*) FROM suggestion_logs WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000) suggestions,
 			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000) total,
 			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1) recovered,
 			(SELECT AVG(recovery_latency_ms) FROM (SELECT recovery_latency_ms, ROW_NUMBER() OVER (ORDER BY recovery_latency_ms) rn, COUNT(*) OVER () n FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1 AND recovery_latency_ms IS NOT NULL) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)) median,
-			(SELECT MAX(t) FROM (SELECT MAX(last_seen) t FROM pages WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM suggestion_logs WHERE site_id = ?1 UNION ALL SELECT MAX(last_created_at) FROM suggestion_daily_rollups WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM recovery_events WHERE site_id = ?1 UNION ALL SELECT MAX(probed_at) FROM install_probes WHERE site_id = ?1)) last`).bind(siteId).first<{pages:number; suggestions:number; total:number; recovered:number; median:number|null; last:number|null}>();
-		if (!row) throw new Error('D1 dashboard metrics returned no row');
-		return { ...row, probe: await this.getLatestInstallProbe(siteId) };
+			(SELECT MAX(t) FROM (SELECT MAX(last_seen) t FROM pages WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM suggestion_logs WHERE site_id = ?1 UNION ALL SELECT MAX(last_created_at) FROM suggestion_daily_rollups WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM recovery_events WHERE site_id = ?1 UNION ALL SELECT MAX(probed_at) FROM install_probes WHERE site_id = ?1)) last WHERE 1=1 ${guard.sql}`).bind(site.id, ...guard.args).first<{pages:number; suggestions:number; total:number; recovered:number; median:number|null; last:number|null}>();
+		if (!row) throw new Error('D1 dashboard generation changed');
+		return { ...row, probe: await this.getLatestInstallProbe(site.id, site) };
 	}
 
 	async getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null> {
 		const site = await this.getOwnedSiteByDomain(domain, ownerSub);
 		if (!site) return null;
-		const [metric, activity, series] = await Promise.all([this.dashboardMetrics(site.id), this.getActivityPage(site.id, { range: '30d', limit: 8 }),
+		const [metric, activity, series] = await Promise.all([this.dashboardMetrics(site), this.getActivityPage(site.id, { range: '30d', limit: 8 }, site),
 			this.db.prepare(`WITH RECURSIVE days(day) AS (SELECT date('now', '-29 days') UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < date('now'))
-			SELECT days.day, COUNT(r.id) suggestions, COALESCE(SUM(r.recovered), 0) recovered FROM days LEFT JOIN recovery_events r ON r.site_id = ? AND r.created_at >= unixepoch(days.day) * 1000 AND r.created_at < unixepoch(days.day, '+1 day') * 1000 GROUP BY days.day ORDER BY days.day`).bind(site.id).all<{day:string; suggestions:number; recovered:number}>()]);
+			SELECT days.day, COUNT(r.id) suggestions, COALESCE(SUM(r.recovered), 0) recovered FROM days LEFT JOIN recovery_events r ON r.site_id = ? AND r.created_at >= unixepoch(days.day) * 1000 AND r.created_at < unixepoch(days.day, '+1 day') * 1000 WHERE 1=1 ${this.generationGuard(site).sql} GROUP BY days.day ORDER BY days.day`).bind(site.id, ...this.generationGuard(site).args).all<{day:string; suggestions:number; recovered:number}>()]);
 		const pageCount = metric.pages, recoveryTotal = metric.total, latestProbe = metric.probe;
 		const recoverySeries = (series.results ?? []).map(row => ({ date: row.day, suggestions: row.suggestions, recovered: row.recovered, recoveryRate: row.suggestions ? Math.round(row.recovered / row.suggestions * 1000) / 1000 : null }));
 		let recommendedAction: SiteOverview["recommendedAction"];
@@ -485,7 +486,9 @@ export class D1Storage implements StorageAdapter {
 			recoverySeries, recentActivity: activity.items, latestProbe, recommendedAction };
 	}
 
-	async getActivityPage(siteId: string, opts: ActivityPageOptions = {}): Promise<ActivityPage> {
+	async getActivityPage(siteId: string, opts: ActivityPageOptions = {}, snapshot?: SiteRecord): Promise<ActivityPage> {
+		if (snapshot && snapshot.id !== siteId) throw new Error("D1 site generation mismatch");
+		const guard = this.generationGuard(snapshot);
 		const hours = opts.range === '24h' ? 24 : opts.range === '7d' ? 168 : 720;
 		const where = [`site_id = ?`, `created_at >= ${NOW_MS} - ?`];
 		const params: unknown[] = [siteId, hours * 3600000];
@@ -495,19 +498,21 @@ export class D1Storage implements StorageAdapter {
 		if (query) { where.push("(dead_url LIKE ? OR COALESCE(recovered_url, '') LIKE ?)"); params.push(`%${query}%`, `%${query}%`); }
 		if (opts.cursor) { const c = decodeDashboardCursor(opts.cursor); where.push('(created_at < ? OR (created_at = ? AND id < ?))'); params.push(Date.parse(c.timestamp), Date.parse(c.timestamp), c.id); }
 		const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 100);
-		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...params, limit + 1).all<RecoveryRow>()).results ?? [];
+		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE ${where.join(' AND ')} ${guard.sql} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...params, ...guard.args, limit + 1).all<RecoveryRow>()).results ?? [];
 		const visible = rows.slice(0, limit), last = visible.at(-1), hasMore = rows.length > limit;
 		return { items: visible.map(row => ({ id: String(row.id), deadUrl: row.dead_url, suggestedUrls: JSON.parse(row.suggested_urls), agentCategory: row.agent_category, userAgent: row.user_agent ?? '', createdAt: new Date(row.created_at).toISOString(), recovered: !!row.recovered, recoveredUrl: row.recovered_url, recoveryLatencyMs: row.recovery_latency_ms })), hasMore,
 			nextCursor: hasMore && last ? encodeDashboardCursor({ timestamp: new Date(last.created_at).toISOString(), id: last.id }) : null };
 	}
 
-	async getIndexedPagePage(siteId: string, opts: IndexedPagePageOptions = {}): Promise<IndexedPagePage> {
+	async getIndexedPagePage(siteId: string, opts: IndexedPagePageOptions = {}, snapshot?: SiteRecord): Promise<IndexedPagePage> {
+		if (snapshot && snapshot.id !== siteId) throw new Error("D1 site generation mismatch");
+		const guard = this.generationGuard(snapshot);
 		const where = ['site_id = ?']; const params: unknown[] = [siteId];
 		const query = opts.query?.trim().slice(0, 300);
 		if (query) { where.push('(url LIKE ? OR title LIKE ? OR description LIKE ?)'); params.push(...Array(3).fill(`%${query}%`)); }
 		if (opts.cursor) { const c = decodeDashboardCursor(opts.cursor); where.push('(last_seen < ? OR (last_seen = ? AND id < ?))'); params.push(Date.parse(c.timestamp), Date.parse(c.timestamp), c.id); }
 		const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 100);
-		const rows = (await this.db.prepare(`SELECT * FROM pages WHERE ${where.join(' AND ')} ORDER BY last_seen DESC, id DESC LIMIT ?`).bind(...params, limit + 1).all<PageRow>()).results ?? [];
+		const rows = (await this.db.prepare(`SELECT * FROM pages WHERE ${where.join(' AND ')} ${guard.sql} ORDER BY last_seen DESC, id DESC LIMIT ?`).bind(...params, ...guard.args, limit + 1).all<PageRow>()).results ?? [];
 		const visible = rows.slice(0, limit), last = visible.at(-1), hasMore = rows.length > limit;
 		return { items: visible.map(row => ({ id: row.id, url: row.url, title: row.title || '', description: row.description || '', lastSeenAt: new Date(row.last_seen).toISOString() })), hasMore,
 			nextCursor: hasMore && last ? encodeDashboardCursor({ timestamp: new Date(last.last_seen).toISOString(), id: last.id }) : null };
@@ -516,7 +521,7 @@ export class D1Storage implements StorageAdapter {
 	async getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null> {
 		const row = await this.db.prepare(`SELECT s.*, COUNT(p.id) page_count, MAX(p.last_seen) last_indexed_at FROM sites s LEFT JOIN pages p ON p.site_id = s.id WHERE s.domain = ? AND s.owner_sub = ? GROUP BY s.id`).bind(domain, ownerSub).first<SiteRow & {page_count:number; last_indexed_at:number|null}>();
 		if (!row) return null;
-		return { site: { id: row.id, domain: row.domain, verified: !!row.verified_at, publicKey: row.public_key ?? '', createdAt: new Date(row.created_at).toISOString() }, pageCount: row.page_count, lastIndexedAt: isoOrNull(row.last_indexed_at), reindexRequestedAt: isoOrNull(row.reindex_requested_at), latestProbe: await this.getLatestInstallProbe(row.id), verification: { dnsTxt: { name: verificationTxtName(row.domain), value: row.verification_token ?? '' }, wellKnown: { url: wellKnownUrl(row.domain), body: row.verification_token ?? '' } } };
+		return { site: { id: row.id, domain: row.domain, verified: !!row.verified_at, publicKey: row.public_key ?? '', createdAt: new Date(row.created_at).toISOString() }, pageCount: row.page_count, lastIndexedAt: isoOrNull(row.last_indexed_at), reindexRequestedAt: isoOrNull(row.reindex_requested_at), latestProbe: await this.getLatestInstallProbe(row.id, this.mapSiteRow(row)), verification: { dnsTxt: { name: verificationTxtName(row.domain), value: row.verification_token ?? '' }, wellKnown: { url: wellKnownUrl(row.domain), body: row.verification_token ?? '' } } };
 	}
 
 	async getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null> {
@@ -627,25 +632,27 @@ export class D1Storage implements StorageAdapter {
 
 	async getPages(
 		siteId: string,
-		opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord },
+		opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord; credential?: string },
 	): Promise<PageRecord[]> {
 		if (opts?.snapshot && opts.snapshot.id !== siteId) return [];
 		const guard = this.generationGuard(opts?.snapshot);
+		const keyGuard = opts?.credential ? ` AND EXISTS (SELECT 1 FROM sites WHERE id = ? AND (api_key = ? OR public_key = ? OR (previous_api_key = ? AND previous_api_key_expires_at > ${NOW_MS}) OR (previous_public_key = ? AND previous_public_key_expires_at > ${NOW_MS})))` : "";
+		const keyArgs = opts?.credential ? [siteId, ...Array(4).fill(opts.credential)] : [];
 		const limit = Math.min(Math.max(opts?.limit ?? 500, 1), 500);
 		const hint = (opts?.pathHint ?? "").replace(/[%_]/g, "").trim();
 		if (hint) {
 			const like = `%${hint}%`;
 			const result = await this.db.prepare(`
 				SELECT * FROM pages
-				WHERE site_id = ? AND (url LIKE ? OR title LIKE ?) ${guard.sql}
+				WHERE site_id = ? AND (url LIKE ? OR title LIKE ?) ${guard.sql} ${keyGuard}
 				ORDER BY last_seen DESC, id DESC
 				LIMIT ?
-			`).bind(siteId, like, like, ...guard.args, limit).all<PageRow>();
+			`).bind(siteId, like, like, ...guard.args, ...keyArgs, limit).all<PageRow>();
 			return (result.results ?? []).map((row) => this.mapPageRow(row));
 		}
 		const result = await this.db.prepare(`
-			SELECT * FROM pages WHERE site_id = ? ${guard.sql} ORDER BY last_seen DESC, id DESC LIMIT ?
-		`).bind(siteId, ...guard.args, limit).all<PageRow>();
+			SELECT * FROM pages WHERE site_id = ? ${guard.sql} ${keyGuard} ORDER BY last_seen DESC, id DESC LIMIT ?
+		`).bind(siteId, ...guard.args, ...keyArgs, limit).all<PageRow>();
 		return (result.results ?? []).map((row) => this.mapPageRow(row));
 	}
 
@@ -696,20 +703,17 @@ export class D1Storage implements StorageAdapter {
 			SELECT ?, ?, ?, ?, ?, ${NOW_MS} WHERE 1=1 ${guard.sql}
 		`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), scores ?? null, matchTypes ?? null, ...guard.args).run();
 	}
-	async getStats(siteId: string): Promise<SiteStats> {
-		const row = await this.db.prepare(`
-			SELECT COUNT(*) AS page_count, MAX(last_seen) AS last_seen
-			FROM pages WHERE site_id = ?
-		`).bind(siteId).first<{ page_count: number; last_seen: number | null }>();
-		const suggestions = await this.db.prepare(`
-			SELECT (SELECT COUNT(*) FROM suggestion_logs WHERE site_id = ?1) +
-				COALESCE((SELECT SUM(count) FROM suggestion_daily_rollups WHERE site_id = ?1), 0) AS count
-		`).bind(siteId).first<{ count: number }>();
-		return {
-			pageCount: Number(row?.page_count ?? 0),
-			suggestionsServed: Number(suggestions?.count ?? 0),
-			lastBeaconAt: row?.last_seen == null ? null : new Date(row.last_seen).toISOString(),
-		};
+	async getStats(siteId: string, snapshot?: SiteRecord, credential?: string): Promise<SiteStats> {
+		if (snapshot && snapshot.id !== siteId) throw new Error("D1 site generation mismatch");
+		const guard = this.generationGuard(snapshot);
+		const keyGuard = credential ? ` AND EXISTS (SELECT 1 FROM sites WHERE id = ? AND (api_key = ? OR (previous_api_key = ? AND previous_api_key_expires_at > ${NOW_MS})))` : "";
+		const row = await this.db.prepare(`SELECT
+			(SELECT COUNT(*) FROM pages WHERE site_id = ?1) page_count,
+			(SELECT MAX(last_seen) FROM pages WHERE site_id = ?1) last_seen,
+			(SELECT COUNT(*) FROM suggestion_logs WHERE site_id = ?1) + COALESCE((SELECT SUM(count) FROM suggestion_daily_rollups WHERE site_id = ?1), 0) count
+			WHERE 1=1 ${guard.sql} ${keyGuard}`).bind(siteId, ...guard.args, ...(credential ? [siteId, credential, credential] : [])).first<{page_count:number; last_seen:number|null; count:number}>();
+		if (!row) throw new Error("D1 site generation or credential changed");
+		return { pageCount: Number(row.page_count), suggestionsServed: Number(row.count), lastBeaconAt: isoOrNull(row.last_seen) };
 	}
 	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]> {
 		return this.notPorted("getSuggestionLogs");
@@ -809,9 +813,11 @@ export class D1Storage implements StorageAdapter {
 				site.verifiedAt ? Date.parse(site.verifiedAt) : null).run();
 		return (result.meta?.changes ?? 0) === 1;
 	}
-	async getLatestInstallProbe(siteId: string): Promise<InstallProbe | null> {
-		const row = await this.db.prepare(`SELECT * FROM install_probes WHERE site_id = ?
-			ORDER BY probed_at DESC, id DESC LIMIT 1`).bind(siteId).first<{
+	async getLatestInstallProbe(siteId: string, snapshot?: SiteRecord): Promise<InstallProbe | null> {
+		if (snapshot && snapshot.id !== siteId) return null;
+		const guard = this.generationGuard(snapshot);
+		const row = await this.db.prepare(`SELECT * FROM install_probes WHERE site_id = ? ${guard.sql}
+			ORDER BY probed_at DESC, id DESC LIMIT 1`).bind(siteId, ...guard.args).first<{
 			id: number; site_id: string; probed_at: number; probe_path: string; status: number;
 			verdict: InstallProbe["verdict"]; has_link_headers: number; has_json_ld: number;
 			link_header: string | null; summary: string | null; source: InstallProbe["source"];

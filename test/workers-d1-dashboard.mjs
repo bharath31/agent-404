@@ -64,6 +64,34 @@ export async function testD1Dashboard({ config, state }) {
   assert.equal(twoDays.recoverySeries.at(-2).recovered, 1);
   assert.equal((await storage.getRecoveryRateStats(a.id)).overall.medianLatencyMs, 150);
 
+  // A reclaim after the owner lookup must not feed the replacement owner's
+  // metrics or activity into the old owner's multi-query dashboard.
+  const race = await storage.createSite('dashboard-race.invalid', 'race-old');
+  const replace = async () => {
+   await db.prepare("UPDATE sites SET owner_sub = 'race-new', verification_token = 'race-new-generation' WHERE id = ?").bind(race.id).run();
+   await storage.upsertPage(race.id, { url: 'https://dashboard-race.invalid/new-secret', title: 'new-secret', description: '', headings: '[]' });
+   await storage.recordRecoveryEvent(race.id, '/new-secret', [], 'human');
+  };
+  class AfterLookup extends D1Storage {
+   async getOwnedSiteByDomain(domain, owner) { const site = await super.getOwnedSiteByDomain(domain, owner); await replace(); return site; }
+  }
+  await assert.rejects(() => new AfterLookup(db).getSiteOverview(race.domain, 'race-old'), /generation changed/);
+  assert.deepEqual((await storage.getActivityPage(race.id, {}, race)).items, []);
+  assert.deepEqual((await storage.getIndexedPagePage(race.id, {}, race)).items, []);
+  await assert.rejects(() => storage.getStats(race.id, race), /generation/);
+  // A change between installation's aggregate query and probe query is guarded.
+  await db.prepare('UPDATE sites SET owner_sub = ?, verification_token = ? WHERE id = ?').bind(race.ownerSub, race.verificationToken, race.id).run();
+  class BeforeProbe extends D1Storage {
+   async getLatestInstallProbe(id, snapshot) { await replace(); return super.getLatestInstallProbe(id, snapshot); }
+  }
+  const installation = await new BeforeProbe(db).getSiteInstallation(race.domain, 'race-old');
+  assert.equal(installation.latestProbe, null);
+  const current = await storage.getSite(race.id);
+  await db.prepare('UPDATE sites SET api_key = ?, previous_api_key = NULL WHERE id = ?').bind('key_rotated', race.id).run();
+  await assert.rejects(() => storage.getStats(race.id, current, current.apiKey), /credential changed/);
+  assert.deepEqual(await storage.getPages(race.id, { snapshot: current, credential: current.apiKey }), []);
+  assert.equal((await storage.getStats(race.id, current, 'key_rotated')).pageCount, 1);
+
  } finally { await platform.dispose(); }
  console.log('Local D1 dashboard isolation, pagination, metrics and recovery contracts passed');
 }
