@@ -51,6 +51,17 @@ interface SiteRow {
 	matched_key_type?: "secret" | "public";
 }
 
+interface PageRow {
+	id: number;
+	site_id: string;
+	url: string;
+	title: string;
+	description: string;
+	headings: string;
+	last_seen: number;
+	content_hash: string | null;
+}
+
 export class StorageNotPortedError extends Error {
 	constructor(method: string) {
 		super(`D1 storage does not implement ${method}`);
@@ -85,6 +96,11 @@ function isoOrNull(ms: number | null): string | null {
 export class D1Storage implements StorageAdapter {
 	constructor(private readonly db: D1Database) {}
 
+	/** D1 has no vector index. The suggest/crawl paths must dispatch on this
+	 * flag *before* generating or looking up embeddings, so an embedding
+	 * credential configured in the Worker is never called on this adapter. */
+	readonly supportsVectorSearch = false;
+
 	private notPorted(method: string): Promise<never> {
 		return Promise.reject(new StorageNotPortedError(method));
 	}
@@ -101,6 +117,19 @@ export class D1Storage implements StorageAdapter {
 			reclaimRequestedAt: isoOrNull(row.reclaim_requested_at),
 			createdAt: new Date(row.created_at).toISOString(),
 			ownerSub: row.owner_sub ?? null,
+		};
+	}
+
+	private mapPageRow(row: PageRow): PageRecord {
+		return {
+			id: row.id,
+			siteId: row.site_id,
+			url: row.url,
+			title: row.title,
+			description: row.description,
+			headings: row.headings,
+			lastSeen: new Date(row.last_seen).toISOString(),
+			contentHash: row.content_hash ?? null,
 		};
 	}
 
@@ -358,38 +387,135 @@ export class D1Storage implements StorageAdapter {
 	getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null> {
 		return this.notPorted("getSiteSettings");
 	}
-	upsertPage(
+	private static readonly UPSERT_CHUNK_MAX_ROWS = 200;
+	private static readonly UPSERT_CHUNK_MAX_CHARS = 250_000;
+
+	async upsertPage(
 		siteId: string,
 		page: Pick<PageRecord, "url" | "title" | "description" | "headings"> & {
 			contentHash?: string | null;
 		},
-		embedding?: number[] | null,
+		_embedding?: number[] | null,
 	): Promise<void> {
-		return this.notPorted("upsertPage");
+		// D1 is lexical-only: embeddings are ignored even if a caller passes one.
+		await this.upsertPages(siteId, [page]);
 	}
-	upsertPages(
+
+	async upsertPages(
 		siteId: string,
 		pages: (Pick<PageRecord, "url" | "title" | "description" | "headings"> & {
 			contentHash?: string | null;
 		})[],
-		embeddings?: (number[] | null)[],
+		_embeddings?: (number[] | null)[],
 	): Promise<void> {
-		return this.notPorted("upsertPages");
+		if (pages.length === 0) return;
+		// One bounded multi-row statement per chunk (byte- and row-capped
+		// json_each(?)), never one statement per URL.
+		let chunk: Array<{
+			url: string;
+			title: string;
+			description: string;
+			headings: string;
+			content_hash: string | null;
+		}> = [];
+		let chars = 0;
+		for (const page of pages) {
+			const item = {
+				url: page.url,
+				title: page.title,
+				description: page.description,
+				headings: page.headings,
+				content_hash: page.contentHash ?? null,
+			};
+			const itemChars = JSON.stringify(item).length;
+			if (
+				chunk.length > 0 &&
+				(chunk.length >= D1Storage.UPSERT_CHUNK_MAX_ROWS ||
+					chars + itemChars > D1Storage.UPSERT_CHUNK_MAX_CHARS)
+			) {
+				await this.upsertPageChunk(siteId, chunk);
+				chunk = [];
+				chars = 0;
+			}
+			chunk.push(item);
+			chars += itemChars;
+		}
+		if (chunk.length > 0) await this.upsertPageChunk(siteId, chunk);
 	}
-	getPages(siteId: string, opts?: { limit?: number; pathHint?: string }): Promise<PageRecord[]> {
-		return this.notPorted("getPages");
+
+	private async upsertPageChunk(
+		siteId: string,
+		items: Array<{
+			url: string;
+			title: string;
+			description: string;
+			headings: string;
+			content_hash: string | null;
+		}>,
+	): Promise<void> {
+		const result = await this.db.prepare(`
+			INSERT INTO pages (site_id, url, title, description, headings, content_hash, last_seen)
+			SELECT ?, value->>'url', value->>'title', value->>'description', value->>'headings', value->>'content_hash', ${NOW_MS}
+			FROM json_each(?) WHERE 1
+			ON CONFLICT (site_id, url) DO UPDATE SET
+				title = EXCLUDED.title,
+				description = EXCLUDED.description,
+				headings = EXCLUDED.headings,
+				content_hash = COALESCE(EXCLUDED.content_hash, pages.content_hash),
+				last_seen = EXCLUDED.last_seen
+		`).bind(siteId, JSON.stringify(items)).run();
+		if (!result.success) throw new Error("D1 pages upsert failed");
 	}
-	getPageContentHash(siteId: string, url: string): Promise<string | null> {
-		return this.notPorted("getPageContentHash");
+
+	async getPages(
+		siteId: string,
+		opts?: { limit?: number; pathHint?: string },
+	): Promise<PageRecord[]> {
+		const limit = Math.min(Math.max(opts?.limit ?? 500, 1), 500);
+		const hint = (opts?.pathHint ?? "").replace(/[%_]/g, "").trim();
+		if (hint) {
+			const like = `%${hint}%`;
+			const result = await this.db.prepare(`
+				SELECT * FROM pages
+				WHERE site_id = ? AND (url LIKE ? OR title LIKE ?)
+				ORDER BY last_seen DESC, id DESC
+				LIMIT ?
+			`).bind(siteId, like, like, limit).all<PageRow>();
+			return (result.results ?? []).map((row) => this.mapPageRow(row));
+		}
+		const result = await this.db.prepare(`
+			SELECT * FROM pages WHERE site_id = ? ORDER BY last_seen DESC, id DESC LIMIT ?
+		`).bind(siteId, limit).all<PageRow>();
+		return (result.results ?? []).map((row) => this.mapPageRow(row));
 	}
-	touchPage(siteId: string, url: string): Promise<void> {
-		return this.notPorted("touchPage");
+
+	async getPageContentHash(siteId: string, url: string): Promise<string | null> {
+		const row = await this.db.prepare(`
+			SELECT content_hash FROM pages WHERE site_id = ? AND url = ?
+		`).bind(siteId, url).first<{ content_hash: string | null }>();
+		return row?.content_hash ?? null;
 	}
-	searchByEmbedding(siteId: string, embedding: number[], limit: number): Promise<PageRecord[]> {
-		return this.notPorted("searchByEmbedding");
+
+	async touchPage(siteId: string, url: string): Promise<void> {
+		await this.db.prepare(`
+			UPDATE pages SET last_seen = ${NOW_MS} WHERE site_id = ? AND url = ?
+		`).bind(siteId, url).run();
 	}
-	deleteStalePagesOlderThan(siteId: string, cutoff: string): Promise<number> {
-		return this.notPorted("deleteStalePagesOlderThan");
+
+	async searchByEmbedding(_siteId: string, _embedding: number[], _limit: number): Promise<PageRecord[]> {
+		// D1 has no vector index. The active suggest path dispatches on
+		// supportsVectorSearch before this method would be reached; returning
+		// empty (never throwing 503) keeps any legacy caller lexical-only safe.
+		return [];
+	}
+
+	async deleteStalePagesOlderThan(siteId: string, cutoff: string): Promise<number> {
+		const cutoffMs = Date.parse(cutoff);
+		if (!Number.isFinite(cutoffMs)) return 0;
+		const result = await this.db.prepare(`
+			DELETE FROM pages WHERE site_id = ? AND last_seen < ?
+		`).bind(siteId, cutoffMs).run();
+		return result.meta?.changes ?? 0;
 	}
 	recordSuggestionServed(
 		siteId: string,
@@ -400,8 +526,18 @@ export class D1Storage implements StorageAdapter {
 	): Promise<void> {
 		return this.notPorted("recordSuggestionServed");
 	}
-	getStats(siteId: string): Promise<SiteStats> {
-		return this.notPorted("getStats");
+	async getStats(siteId: string): Promise<SiteStats> {
+		const row = await this.db.prepare(`
+			SELECT COUNT(*) AS page_count, MAX(last_seen) AS last_seen
+			FROM pages WHERE site_id = ?
+		`).bind(siteId).first<{ page_count: number; last_seen: number | null }>();
+		return {
+			pageCount: Number(row?.page_count ?? 0),
+			// Suggestion telemetry lives in the T4 tables D1 does not have yet;
+			// lexical recovery serves suggestions without counting them here.
+			suggestionsServed: 0,
+			lastBeaconAt: row?.last_seen == null ? null : new Date(row.last_seen).toISOString(),
+		};
 	}
 	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]> {
 		return this.notPorted("getSuggestionLogs");

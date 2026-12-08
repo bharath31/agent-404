@@ -31,16 +31,20 @@ export async function crawlSitemap(domain: string, siteId: string, storage: Stor
 		);
 
 		if (pages.length > 0) {
-			// Generate embeddings in batches
-			const allEmbeddings: (number[] | null)[] = [];
-			for (let i = 0; i < pages.length; i += EMBEDDING_BATCH_SIZE) {
-				const batch = pages.slice(i, i + EMBEDDING_BATCH_SIZE);
-				const texts = batch.map((p) => buildEmbeddingText(p));
-				const embeddings = await generateBatchEmbeddings(texts);
-				allEmbeddings.push(...embeddings);
+			// D1 is lexical-only: dispatch on capability before any embedding
+			// generation, so a crawl on D1 never calls the embedding API.
+			if (storage.supportsVectorSearch) {
+				const allEmbeddings: (number[] | null)[] = [];
+				for (let i = 0; i < pages.length; i += EMBEDDING_BATCH_SIZE) {
+					const batch = pages.slice(i, i + EMBEDDING_BATCH_SIZE);
+					const texts = batch.map((p) => buildEmbeddingText(p));
+					const embeddings = await generateBatchEmbeddings(texts);
+					allEmbeddings.push(...embeddings);
+				}
+				await storage.upsertPages(siteId, pages, allEmbeddings);
+			} else {
+				await storage.upsertPages(siteId, pages);
 			}
-
-			await storage.upsertPages(siteId, pages, allEmbeddings);
 			count = pages.length;
 		}
 	} catch (err: any) {

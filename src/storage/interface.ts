@@ -26,6 +26,13 @@ import type {
 } from "../data/dashboard";
 
 export interface StorageAdapter {
+	/**
+	 * True only for the pgvector-backed Postgres adapter. The lexical matcher
+	 * is always available; this flag gates the optional vector generation,
+	 * vector lookup, and backfill path so the D1 adapter can dispatch straight
+	 * to lexical matching before any embedding call is made.
+	 */
+	readonly supportsVectorSearch: boolean;
 	createSite(domain: string, ownerSub: string): Promise<SiteRecord>;
 	getSite(id: string): Promise<SiteRecord | null>;
 	getSiteByApiKey(apiKey: string): Promise<SiteRecord | null>;

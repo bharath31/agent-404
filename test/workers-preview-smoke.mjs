@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { unstable_readConfig } from "wrangler";
 import { testD1Otp } from "./workers-d1-otp.mjs";
 import { testD1Sites } from "./workers-d1-sites.mjs";
+import { testD1Pages } from "./workers-d1-pages.mjs";
 
 const listener = createServer().listen(0, "127.0.0.1");
 await once(listener, "listening");
@@ -160,6 +161,7 @@ try {
 
 	await testD1Otp({ config, vars, state, origin, returnTo });
 	await testD1Sites({ config, state });
+	await testD1Pages({ config, state });
 } finally {
 	await rm(varsFile);
 	await rm(scratch, { recursive: true, force: true });

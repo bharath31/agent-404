@@ -22,7 +22,7 @@ import { getCronSecret } from "../../config";
 import { PostgresStorage } from "../../storage/postgres";
 import { isStorageNotPortedError } from "../../storage/d1-sites";
 import type { StorageAdapter } from "../../storage/interface";
-import type { InstallProbe, SiteRecord, StandingAuditReport } from "../../types";
+import type { InstallProbe, PageRecord, SiteRecord, StandingAuditReport } from "../../types";
 import {
 	attachRolledCookie,
 	authenticateApiKey,
@@ -343,10 +343,16 @@ async function generateSuggestions(storage: StorageAdapter, siteId: string, rawU
 		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent));
 		return cached;
 	}
-	const deadUrlEmbedding = await generateDeadUrlEmbedding(deadUrl);
-	let pages;
-	if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
-	else {
+	// Dispatch on vector capability *before* generating any embedding. D1 is
+	// lexical-only, so even with embedding credentials configured the suggest
+	// path never calls the embedding API and never runs a vector lookup.
+	let deadUrlEmbedding: number[] | null = null;
+	let pages: PageRecord[] | undefined;
+	if (storage.supportsVectorSearch) {
+		deadUrlEmbedding = await generateDeadUrlEmbedding(deadUrl);
+		if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
+	}
+	if (!pages) {
 		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl) });
 		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500 });
 	}

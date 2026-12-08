@@ -63,6 +63,8 @@ function isoStringOrNull(value: unknown): string | null {
 export class PostgresStorage implements StorageAdapter {
 	private sql: Sql;
 
+	readonly supportsVectorSearch = true;
+
 	constructor(databaseUrl?: string) {
 		const url = databaseUrl || getDatabaseUrl();
 		this.sql = neon(url, { fullResults: true });

@@ -163,9 +163,14 @@ export async function testD1Sites({ config, state }) {
 		assert.equal(await storage.getOwnedSiteByDomain("tenant-a.example", "auth0|B"), null);
 		assert(!(await storage.listSitesByOwner("auth0|B")).some((s) => s.domain === "tenant-a.example"));
 
-		// --- not-yet-ported methods fail closed ---------------------------------------------
-		await assert.rejects(() => storage.getStats(tenantA.id), StorageNotPortedError);
+		// --- ported page-index methods vs still-failing-closed telemetry ---------------------
+		assert.deepEqual(await storage.getStats(tenantA.id), {
+			pageCount: 0,
+			suggestionsServed: 0,
+			lastBeaconAt: null,
+		});
 		await assert.rejects(() => storage.listSiteSummaries("auth0|A"), StorageNotPortedError);
+		await assert.rejects(() => storage.recordSuggestionServed(tenantA.id, "https://tenant-a.example/dead", []), StorageNotPortedError);
 	} finally {
 		await stop();
 	}

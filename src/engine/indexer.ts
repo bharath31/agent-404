@@ -18,7 +18,9 @@ export async function registerPage(
 		}
 	}
 
-	const embedding = await generatePageEmbedding(page);
+	// D1 is lexical-only: skip embedding generation entirely so /api/register
+	// never calls the embedding API on the Worker even if credentials exist.
+	const embedding = storage.supportsVectorSearch ? await generatePageEmbedding(page) : null;
 	await storage.upsertPage(siteId, page, embedding);
 	invalidateSuggestCache(siteId);
 	return { skipped: false };
