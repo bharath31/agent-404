@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
-import { D1Storage, StorageNotPortedError } from "../src/storage/d1-sites.ts";
+import { D1Storage } from "../src/storage/d1-sites.ts";
 import { crawlSitemap } from "../src/engine/sitemap.ts";
 
 const NOW = Date.now();
@@ -238,7 +238,8 @@ export async function testD1Sites({ config, state }) {
 			suggestionsServed: 0,
 			lastBeaconAt: null,
 		});
-		await assert.rejects(() => storage.listSiteSummaries("auth0|A"), StorageNotPortedError);
+		assert((await storage.listSiteSummaries("auth0|A")).some((site) => site.id === tenantA.id));
+		assert(!(await storage.listSiteSummaries("auth0|B")).some((site) => site.id === tenantA.id));
 		const precision = await storage.getLabelPrecision();
 		await storage.recordSuggestionServed(tenantA.id, "https://tenant-a.example/dead", ["https://tenant-a.example/live"], "[0.9]", '["moved"]');
 		assert.equal((await storage.getStats(tenantA.id)).suggestionsServed, 1);

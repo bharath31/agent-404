@@ -25,6 +25,9 @@ import type {
 	SiteSettings,
 	SiteSummary,
 } from "../data/dashboard";
+import { dashboardSiteStatus, decodeDashboardCursor, encodeDashboardCursor } from "../data/dashboard";
+import { verificationTxtName, wellKnownUrl } from "../engine/domain-verify";
+import { normalizePathname } from "../engine/url-normalize";
 import type { D1Database } from "./d1-types";
 
 // Use the DB clock inside guarded statements, not the clock at read time, so
@@ -60,6 +63,12 @@ interface PageRow {
 	headings: string;
 	last_seen: number;
 	content_hash: string | null;
+}
+
+interface RecoveryRow {
+ id: number; site_id: string; dead_url: string; suggested_urls: string; agent_category: AgentCategory;
+ user_agent: string | null; client_hash: string | null; created_at: number; recovered: number;
+ recovered_url: string | null; recovery_latency_ms: number | null;
 }
 
 export class StorageNotPortedError extends Error {
@@ -390,24 +399,132 @@ export class D1Storage implements StorageAdapter {
 
 	// --- Not yet ported. These fail closed (503) rather than fabricating data. ---
 
-	listSiteSummaries(ownerSub: string): Promise<SiteSummary[]> {
-		return this.notPorted("listSiteSummaries");
+	async listSiteSummaries(ownerSub: string): Promise<SiteSummary[]> {
+		const rows = await this.db.prepare(`SELECT id, domain, verified_at, created_at FROM sites WHERE owner_sub = ?`).bind(ownerSub).all<SiteRow>();
+		const summaries = await Promise.all((rows.results ?? []).map(async (row) => {
+			const data = await this.dashboardMetrics(row.id);
+			return { id: row.id, domain: row.domain, status: dashboardSiteStatus({ verified: !!row.verified_at, pageCount: data.pages, probeVerdict: data.probe?.verdict ?? null }),
+				verified: !!row.verified_at, pageCount: data.pages, suggestions30d: data.suggestions,
+				recoveryRate30d: data.total ? Math.round(data.recovered / data.total * 1000) / 1000 : null,
+				lastActivityAt: isoOrNull(data.last), createdAt: new Date(row.created_at).toISOString() };
+		}));
+		return summaries.sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 	}
-	getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null> {
-		return this.notPorted("getSiteOverview");
+
+	private async dashboardMetrics(siteId: string) {
+		const row = await this.db.prepare(`SELECT
+			(SELECT COUNT(*) FROM pages WHERE site_id = ?1) pages,
+			(SELECT COUNT(*) FROM suggestion_logs WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000) suggestions,
+			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000) total,
+			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1) recovered,
+			(SELECT AVG(recovery_latency_ms) FROM (SELECT recovery_latency_ms, ROW_NUMBER() OVER (ORDER BY recovery_latency_ms) rn, COUNT(*) OVER () n FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1 AND recovery_latency_ms IS NOT NULL) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)) median,
+			(SELECT MAX(t) FROM (SELECT MAX(last_seen) t FROM pages WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM suggestion_logs WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM recovery_events WHERE site_id = ?1 UNION ALL SELECT MAX(probed_at) FROM install_probes WHERE site_id = ?1)) last`).bind(siteId).first<{pages:number; suggestions:number; total:number; recovered:number; median:number|null; last:number|null}>();
+		if (!row) throw new Error('D1 dashboard metrics returned no row');
+		return { ...row, probe: await this.getLatestInstallProbe(siteId) };
 	}
-	getActivityPage(siteId: string, opts?: ActivityPageOptions): Promise<ActivityPage> {
-		return this.notPorted("getActivityPage");
+
+	async getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null> {
+		const site = await this.getOwnedSiteByDomain(domain, ownerSub);
+		if (!site) return null;
+		const [metric, activity, series] = await Promise.all([this.dashboardMetrics(site.id), this.getActivityPage(site.id, { range: '30d', limit: 8 }),
+			this.db.prepare(`WITH RECURSIVE days(day) AS (SELECT date('now', '-29 days') UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < date('now'))
+			SELECT days.day, COUNT(r.id) suggestions, COALESCE(SUM(r.recovered), 0) recovered FROM days LEFT JOIN recovery_events r ON r.site_id = ? AND r.created_at >= unixepoch(days.day) * 1000 AND r.created_at < unixepoch(days.day, '+1 day') * 1000 GROUP BY days.day ORDER BY days.day`).bind(site.id).all<{day:string; suggestions:number; recovered:number}>()]);
+		const pageCount = metric.pages, recoveryTotal = metric.total, latestProbe = metric.probe;
+		const recoverySeries = (series.results ?? []).map(row => ({ date: row.day, suggestions: row.suggestions, recovered: row.recovered, recoveryRate: row.suggestions ? Math.round(row.recovered / row.suggestions * 1000) / 1000 : null }));
+		let recommendedAction: SiteOverview["recommendedAction"];
+		const installationHref = `/dashboard/${encodeURIComponent(site.domain)}/installation`;
+		if (!site.verifiedAt) {
+			recommendedAction = {
+				id: "verify",
+				title: "Verify this domain",
+				description: "Publish one ownership token before agent-404 indexes or probes the site.",
+				href: installationHref,
+			};
+		} else if (pageCount === 0) {
+			recommendedAction = {
+				id: "index",
+				title: "Sync the sitemap",
+				description: "Index at least one destination before the matcher can recover a dead URL.",
+				href: `/dashboard/${encodeURIComponent(site.domain)}/pages`,
+			};
+		} else if (!latestProbe) {
+			recommendedAction = {
+				id: "probe",
+				title: "Run the first live probe",
+				description: "Check the deployed 404 response for Link headers and recovery metadata.",
+				href: installationHref,
+			};
+		} else if (latestProbe.verdict !== "recovered_404") {
+			recommendedAction = {
+				id: "repair",
+				title: "Repair the live integration",
+				description: "The latest probe did not observe a recoverable 404 response.",
+				href: installationHref,
+			};
+		} else if (recoveryTotal === 0) {
+			recommendedAction = {
+				id: "generate-traffic",
+				title: "Test one dead URL",
+				description: "The integration is live; make a test request to create its first recovery trace.",
+				href: installationHref,
+			};
+		} else {
+			recommendedAction = {
+				id: "review",
+				title: "Review recent recovery activity",
+				description: "Inspect outcomes and URLs to catch matcher regressions early.",
+				href: `/dashboard/${encodeURIComponent(site.domain)}/activity`,
+			};
+		}
+
+		return { site: { id: site.id, domain: site.domain, verified: !!site.verifiedAt, createdAt: site.createdAt },
+			status: dashboardSiteStatus({ verified: !!site.verifiedAt, pageCount, probeVerdict: latestProbe?.verdict ?? null }),
+			metrics: { indexedPages: pageCount, suggestions30d: metric.suggestions, recovered30d: metric.recovered,
+				recoveryRate30d: recoveryTotal ? Math.round(metric.recovered / recoveryTotal * 1000) / 1000 : null,
+				medianRecoveryLatencyMs30d: metric.median == null ? null : Math.round(metric.median), lastActivityAt: isoOrNull(metric.last) },
+			recoverySeries, recentActivity: activity.items, latestProbe, recommendedAction };
 	}
-	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions): Promise<IndexedPagePage> {
-		return this.notPorted("getIndexedPagePage");
+
+	async getActivityPage(siteId: string, opts: ActivityPageOptions = {}): Promise<ActivityPage> {
+		const hours = opts.range === '24h' ? 24 : opts.range === '7d' ? 168 : 720;
+		const where = [`site_id = ?`, `created_at >= ${NOW_MS} - ?`];
+		const params: unknown[] = [siteId, hours * 3600000];
+		if (opts.agent === 'crawler' || opts.agent === 'browser_agent' || opts.agent === 'human') { where.push('agent_category = ?'); params.push(opts.agent); }
+		if (opts.outcome === 'recovered' || opts.outcome === 'unrecovered') { where.push('recovered = ?'); params.push(Number(opts.outcome === 'recovered')); }
+		const query = opts.query?.trim().slice(0, 300);
+		if (query) { where.push("(dead_url LIKE ? OR COALESCE(recovered_url, '') LIKE ?)"); params.push(`%${query}%`, `%${query}%`); }
+		if (opts.cursor) { const c = decodeDashboardCursor(opts.cursor); where.push('(created_at < ? OR (created_at = ? AND id < ?))'); params.push(Date.parse(c.timestamp), Date.parse(c.timestamp), c.id); }
+		const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 100);
+		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...params, limit + 1).all<RecoveryRow>()).results ?? [];
+		const visible = rows.slice(0, limit), last = visible.at(-1), hasMore = rows.length > limit;
+		return { items: visible.map(row => ({ id: String(row.id), deadUrl: row.dead_url, suggestedUrls: JSON.parse(row.suggested_urls), agentCategory: row.agent_category, userAgent: row.user_agent ?? '', createdAt: new Date(row.created_at).toISOString(), recovered: !!row.recovered, recoveredUrl: row.recovered_url, recoveryLatencyMs: row.recovery_latency_ms })), hasMore,
+			nextCursor: hasMore && last ? encodeDashboardCursor({ timestamp: new Date(last.created_at).toISOString(), id: last.id }) : null };
 	}
-	getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null> {
-		return this.notPorted("getSiteInstallation");
+
+	async getIndexedPagePage(siteId: string, opts: IndexedPagePageOptions = {}): Promise<IndexedPagePage> {
+		const where = ['site_id = ?']; const params: unknown[] = [siteId];
+		const query = opts.query?.trim().slice(0, 300);
+		if (query) { where.push('(url LIKE ? OR title LIKE ? OR description LIKE ?)'); params.push(...Array(3).fill(`%${query}%`)); }
+		if (opts.cursor) { const c = decodeDashboardCursor(opts.cursor); where.push('(last_seen < ? OR (last_seen = ? AND id < ?))'); params.push(Date.parse(c.timestamp), Date.parse(c.timestamp), c.id); }
+		const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 100);
+		const rows = (await this.db.prepare(`SELECT * FROM pages WHERE ${where.join(' AND ')} ORDER BY last_seen DESC, id DESC LIMIT ?`).bind(...params, limit + 1).all<PageRow>()).results ?? [];
+		const visible = rows.slice(0, limit), last = visible.at(-1), hasMore = rows.length > limit;
+		return { items: visible.map(row => ({ id: row.id, url: row.url, title: row.title || '', description: row.description || '', lastSeenAt: new Date(row.last_seen).toISOString() })), hasMore,
+			nextCursor: hasMore && last ? encodeDashboardCursor({ timestamp: new Date(last.last_seen).toISOString(), id: last.id }) : null };
 	}
-	getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null> {
-		return this.notPorted("getSiteSettings");
+
+	async getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null> {
+		const row = await this.db.prepare(`SELECT s.*, COUNT(p.id) page_count, MAX(p.last_seen) last_indexed_at FROM sites s LEFT JOIN pages p ON p.site_id = s.id WHERE s.domain = ? AND s.owner_sub = ? GROUP BY s.id`).bind(domain, ownerSub).first<SiteRow & {page_count:number; last_indexed_at:number|null}>();
+		if (!row) return null;
+		return { site: { id: row.id, domain: row.domain, verified: !!row.verified_at, publicKey: row.public_key ?? '', createdAt: new Date(row.created_at).toISOString() }, pageCount: row.page_count, lastIndexedAt: isoOrNull(row.last_indexed_at), reindexRequestedAt: isoOrNull(row.reindex_requested_at), latestProbe: await this.getLatestInstallProbe(row.id), verification: { dnsTxt: { name: verificationTxtName(row.domain), value: row.verification_token ?? '' }, wellKnown: { url: wellKnownUrl(row.domain), body: row.verification_token ?? '' } } };
 	}
+
+	async getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null> {
+		const row = await this.db.prepare('SELECT id, domain, public_key, verified_at, created_at, previous_api_key_expires_at, previous_public_key_expires_at FROM sites WHERE domain = ? AND owner_sub = ?').bind(domain, ownerSub).first<SiteRow>();
+		if (!row) return null;
+		return { site: { id: row.id, domain: row.domain, verified: !!row.verified_at, publicKey: row.public_key ?? '', createdAt: new Date(row.created_at).toISOString() }, rotation: { secretOverlapExpiresAt: isoOrNull(row.previous_api_key_expires_at), publicOverlapExpiresAt: isoOrNull(row.previous_public_key_expires_at) } };
+	}
+
 	private static readonly UPSERT_CHUNK_MAX_ROWS = 200;
 	private static readonly UPSERT_CHUNK_MAX_CHARS = 250_000;
 
@@ -626,29 +743,27 @@ export class D1Storage implements StorageAdapter {
 		`).first<{ labeled: number; correct: number }>();
 		return { labeled: Number(row?.labeled ?? 0), correct: Number(row?.correct ?? 0) };
 	}
-	recordRecoveryEvent(
-		siteId: string,
-		deadUrl: string,
-		suggestedUrls: string[],
-		agentCategory: AgentCategory,
-		userAgent?: string,
-		clientHash?: string,
-	): Promise<void> {
-		return this.notPorted("recordRecoveryEvent");
+	async recordRecoveryEvent(siteId: string, deadUrl: string, suggestedUrls: string[], agentCategory: AgentCategory, userAgent?: string, clientHash?: string): Promise<void> {
+		await this.db.prepare(`INSERT INTO recovery_events (site_id, dead_url, suggested_urls, agent_category, user_agent, client_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ${NOW_MS})`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), agentCategory, userAgent ?? null, clientHash ?? null).run();
 	}
-	markRecoveryEventRecovered(
-		siteId: string,
-		fetchedUrl: string,
-		windowMs: number,
-		clientHash?: string,
-	): Promise<RecoveryEvent | null> {
-		return this.notPorted("markRecoveryEventRecovered");
+	private mapRecovery(row: RecoveryRow): RecoveryEvent {
+		return { id: String(row.id), siteId: row.site_id, deadUrl: row.dead_url, suggestedUrls: JSON.parse(row.suggested_urls), agentCategory: row.agent_category, userAgent: row.user_agent ?? '', clientHash: row.client_hash || undefined, createdAt: new Date(row.created_at).toISOString(), recovered: !!row.recovered, recoveredUrl: row.recovered_url || undefined, recoveryLatencyMs: row.recovery_latency_ms ?? undefined };
 	}
-	getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats> {
-		return this.notPorted("getRecoveryRateStats");
+	async markRecoveryEventRecovered(siteId: string, fetchedUrl: string, windowMs: number, clientHash?: string): Promise<RecoveryEvent | null> {
+		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) ORDER BY created_at DESC, id DESC LIMIT 50`).bind(siteId, windowMs, clientHash || null, clientHash || null).all<RecoveryRow>()).results ?? [];
+		const match = rows.find(row => (JSON.parse(row.suggested_urls) as string[]).some(url => normalizePathname(url) === normalizePathname(fetchedUrl)));
+		if (!match) return null;
+		const row = await this.db.prepare(`UPDATE recovery_events SET recovered = 1, recovered_url = ?, recovery_latency_ms = ${NOW_MS} - created_at WHERE id = ? AND site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) RETURNING *`).bind(fetchedUrl, match.id, siteId, windowMs, clientHash || null, clientHash || null).first<RecoveryRow>();
+		return row ? this.mapRecovery(row) : null;
 	}
-	getRecentRecoveryEvents(siteId: string, limit: number): Promise<RecoveryEvent[]> {
-		return this.notPorted("getRecentRecoveryEvents");
+	async getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats> {
+		const rows = (await this.db.prepare(`WITH filtered AS (SELECT * FROM recovery_events WHERE (? IS NULL OR site_id = ?)), latencies AS (SELECT agent_category, recovery_latency_ms, ROW_NUMBER() OVER (PARTITION BY agent_category ORDER BY recovery_latency_ms) rn, COUNT(*) OVER (PARTITION BY agent_category) n FROM filtered WHERE recovered = 1 AND recovery_latency_ms IS NOT NULL), overall_latencies AS (SELECT recovery_latency_ms, ROW_NUMBER() OVER (ORDER BY recovery_latency_ms) rn, COUNT(*) OVER () n FROM filtered WHERE recovered = 1 AND recovery_latency_ms IS NOT NULL) SELECT agent_category category, COUNT(*) total, SUM(recovered) recovered, (SELECT AVG(recovery_latency_ms) FROM latencies l WHERE l.agent_category = f.agent_category AND l.rn IN ((l.n+1)/2, (l.n+2)/2)) median FROM filtered f GROUP BY agent_category UNION ALL SELECT 'overall', COUNT(*), COALESCE(SUM(recovered), 0), (SELECT AVG(recovery_latency_ms) FROM overall_latencies WHERE rn IN ((n+1)/2, (n+2)/2)) FROM filtered`).bind(siteId ?? null, siteId ?? null).all<{category:string; total:number; recovered:number; median:number|null}>()).results ?? [];
+		const metric = (category: string) => { const row = rows.find(r => r.category === category); const total = row?.total ?? 0, recovered = row?.recovered ?? 0; return { totalSuggestions: total, recoveredCount: recovered, recoveryRate: total ? Math.round(recovered / total * 1000) / 1000 : 0, medianLatencyMs: row?.median == null ? null : Math.round(row.median) }; };
+		return { overall: metric('overall'), byAgentCategory: { crawler: metric('crawler'), browser_agent: metric('browser_agent'), human: metric('human') } };
+	}
+	async getRecentRecoveryEvents(siteId: string, limit: number): Promise<RecoveryEvent[]> {
+		const rows = await this.db.prepare('SELECT * FROM recovery_events WHERE site_id = ? ORDER BY created_at DESC, id DESC LIMIT ?').bind(siteId, limit).all<RecoveryRow>();
+		return (rows.results ?? []).map(row => this.mapRecovery(row));
 	}
 	async saveInstallProbe(probe: InstallProbe): Promise<void> {
 		await this.db.prepare(`INSERT INTO install_probes

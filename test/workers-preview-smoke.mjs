@@ -12,6 +12,7 @@ import { testD1Otp } from "./workers-d1-otp.mjs";
 import { testD1Sites } from "./workers-d1-sites.mjs";
 import { testD1Pages } from "./workers-d1-pages.mjs";
 import { testD1Funnel } from "./workers-d1-funnel.mjs";
+import { testD1Dashboard } from "./workers-d1-dashboard.mjs";
 
 const listener = createServer().listen(0, "127.0.0.1");
 await once(listener, "listening");
@@ -164,6 +165,7 @@ try {
 	await testD1Sites({ config, state });
 	await testD1Pages({ config, state });
 	await testD1Funnel({ config, state });
+	await testD1Dashboard({ config, state });
 } finally {
 	await rm(varsFile);
 	await rm(scratch, { recursive: true, force: true });
