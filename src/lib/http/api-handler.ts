@@ -20,7 +20,8 @@ import { urlBelongsToSite } from "../site-host";
 import { pruneSuggestionLogs, rollupSuggestionDay, utcDayStart } from "../suggestion-rollups";
 import { getCronSecret } from "../../config";
 import { PostgresStorage } from "../../storage/postgres";
-import { isStorageNotPortedError } from "../../storage/d1-sites";
+import { D1Storage, isStorageNotPortedError } from "../../storage/d1-sites";
+import { runD1Cron } from "./d1-cron";
 import type { StorageAdapter } from "../../storage/interface";
 import type { InstallProbe, PageRecord, SiteRecord, StandingAuditReport } from "../../types";
 import {
@@ -34,7 +35,7 @@ import {
 } from "./auth";
 import { checkRateLimit } from "./rate-limit";
 import { appendVary, internalError, json, options, text } from "./responses";
-import { getStorage, resolveStorage } from "./storage";
+import { getStorage } from "./storage";
 import { renderAdminMetrics } from "./admin-view";
 
 const SERVICE_UNAVAILABLE = { error: "Service is not configured" };
@@ -737,7 +738,7 @@ export async function handleApiRequest(
 		if (segments[0] === "dashboard" && segments[1] === "probe" && request.method === "POST") return handleDashboardProbe(request, storage);
 		if (segments[0] === "admin" && request.method === "GET") return handleAdmin(request, segments, storage);
 		if (segments.length === 1 && segments[0] === "cron" && request.method === "GET") {
-			if (resolveStorage()?.kind === "d1") return json(request, SERVICE_UNAVAILABLE, 503);
+			if (storage instanceof D1Storage) return json(request, await runD1Cron(storage));
 			return handleCron(request, storage as PostgresStorage);
 		}
 		return json(request, { error: "Not found" }, 404);

@@ -14,6 +14,7 @@ import { testD1Pages } from "./workers-d1-pages.mjs";
 import { testD1Funnel } from "./workers-d1-funnel.mjs";
 import { testD1Dashboard } from "./workers-d1-dashboard.mjs";
 import { testD1Retention } from "./workers-d1-retention.mjs";
+import { testD1Cron } from "./workers-d1-cron.mjs";
 
 const listener = createServer().listen(0, "127.0.0.1");
 await once(listener, "listening");
@@ -158,7 +159,7 @@ try {
 		assert(cleared.every((cookie) => cookie.includes("Secure; Max-Age=0")));
 		assert.equal((await request("/api/cron")).status, 401);
 		assert.equal((await request("/api/cron", { headers: { Authorization: "Bearer wrong" } })).status, 401);
-		assert.equal((await request("/api/cron", { headers: { Authorization: `Bearer ${vars.CRON_SECRET}` } })).status, 503);
+		assert.equal((await request("/api/cron", { headers: { Authorization: `Bearer ${vars.CRON_SECRET}` } })).status, 200);
 	});
 	console.log("Bound Wrangler preview: migrated APP_DB without Postgres URLs, Node proxy return_to, OTP lookup, logout and cron guard passed");
 
@@ -168,6 +169,7 @@ try {
 	await testD1Funnel({ config, state });
 	await testD1Dashboard({ config, state });
 	await testD1Retention({ config, state });
+	await testD1Cron({ config, state });
 } finally {
 	await rm(varsFile);
 	await rm(scratch, { recursive: true, force: true });

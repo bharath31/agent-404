@@ -103,7 +103,7 @@ function isoOrNull(ms: number | null): string | null {
 }
 
 export class D1Storage implements StorageAdapter {
-	constructor(private readonly db: D1Database) {}
+	constructor(readonly db: D1Database) {}
 
 	/** D1 has no vector index. The suggest/crawl paths must dispatch on this
 	 * flag *before* generating or looking up embeddings, so an embedding
