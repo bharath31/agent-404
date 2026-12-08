@@ -414,7 +414,7 @@ async function handleInstallStatus(request: Request, storage: PostgresStorage): 
 	const domainVerified = Boolean(auth.site.verifiedAt);
 	const installVerified = stats.pageCount > 0;
 	const warning = installVerified ? null : domainVerified
-		? "No beacons received. The script is not reaching /api/register. Use https://www.agent404.dev (apex redirects break CORS preflight) and check the browser console for [agent-404] warnings."
+		? "No beacons received. The script is not reaching /api/register. Use https://agent404.bharath.sh for the hosted service or your direct API origin if self-hosting. Redirects can break CORS preflight. Check the browser console for [agent-404] warnings."
 		: "Domain ownership is not verified yet. Indexing and crawling are paused until you verify — add the DNS TXT record (or well-known file) and confirm in the dashboard. This is not a script/CORS issue.";
 	return json(request, {
 		ok: true, domain: auth.site.domain, pageCount: stats.pageCount,
@@ -450,7 +450,7 @@ function escapeXml(value: string): string {
 export function auditOgSvg(report: StandingAuditReport): string {
 	const status = report.score >= 75 ? "AGENT-READY" : report.score >= 40 ? "DEGRADED RECOVERY" : "CRITICAL 404 RISKS";
 	const signal = report.score >= 75 ? "#45D699" : report.score >= 40 ? "#F5A623" : "#E5484D";
-	return `<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg"><rect width="1200" height="630" fill="#000"/><rect x="72" y="72" width="1056" height="486" rx="20" fill="#0A0A0A" stroke="#2A2A2A"/><text x="112" y="140" fill="#8F8F8F" font-family="monospace" font-size="22">AGENT-404 · RECOVERY AUDIT</text><text x="112" y="230" fill="#EDEDED" font-family="sans-serif" font-size="48" font-weight="700">${escapeXml(report.domain)}</text><text x="112" y="390" fill="${signal}" font-family="sans-serif" font-size="132" font-weight="700">${report.score}</text><text x="390" y="350" fill="${signal}" font-family="monospace" font-size="24">${status}</text><text x="390" y="400" fill="#8F8F8F" font-family="monospace" font-size="20">404 → matcher → Link / JSON-LD → destination</text><text x="112" y="520" fill="#666" font-family="sans-serif" font-size="18">www.agent404.dev</text></svg>`;
+	return `<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg"><rect width="1200" height="630" fill="#000"/><rect x="72" y="72" width="1056" height="486" rx="20" fill="#0A0A0A" stroke="#2A2A2A"/><text x="112" y="140" fill="#8F8F8F" font-family="monospace" font-size="22">AGENT-404 · RECOVERY AUDIT</text><text x="112" y="230" fill="#EDEDED" font-family="sans-serif" font-size="48" font-weight="700">${escapeXml(report.domain)}</text><text x="112" y="390" fill="${signal}" font-family="sans-serif" font-size="132" font-weight="700">${report.score}</text><text x="390" y="350" fill="${signal}" font-family="monospace" font-size="24">${status}</text><text x="390" y="400" fill="#8F8F8F" font-family="monospace" font-size="20">404 → matcher → Link / JSON-LD → destination</text><text x="112" y="520" fill="#666" font-family="sans-serif" font-size="18">agent404.bharath.sh</text></svg>`;
 }
 
 async function handleAudit(request: Request, segments: string[], storage: PostgresStorage): Promise<Response> {

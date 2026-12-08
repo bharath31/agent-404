@@ -1,7 +1,7 @@
 import { isBlockedInternalHost } from "../lib/ssrf-guard";
 
 export const DEFAULT_USER_AGENT =
-	"Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent-404.vercel.app)";
+	"Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent404.bharath.sh)";
 export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 export const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
 

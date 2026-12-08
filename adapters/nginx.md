@@ -21,7 +21,7 @@ location @agent404 {
 The sidecar should:
 
 1. Read `X-Original-URI` + `Host` as the dead URL
-2. POST to `https://www.agent404.dev/api/suggest` with the public key and `Origin`
+2. POST to `https://agent404.bharath.sh/api/suggest` with the public key and `Origin`
 3. Return **404** (not 200) with:
    - `Link` alternates
    - `Vary: Accept`

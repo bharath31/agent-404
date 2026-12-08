@@ -922,7 +922,7 @@ export function landingPageHtml(opts: { signedIn?: boolean } = {}): string {
       <div class="section-title-wrap">
         <span class="section-eyebrow">Install</span>
         <h2 class="section-h2">Three lines at the edge</h2>
-        <p class="section-desc">Drop the middleware in. agent404.dev crawls your sitemap, builds vector embeddings, and serves sub-25&nbsp;ms suggestions from cache.</p>
+        <p class="section-desc">Drop the middleware in. agent404.bharath.sh crawls your sitemap, builds vector embeddings, and serves sub-25&nbsp;ms suggestions from cache.</p>
       </div>
 
       <div class="install-box">
@@ -1061,7 +1061,7 @@ app.use(async (req, res) => {
       <div class="section-title-wrap">
         <span class="section-eyebrow">Why the hosted service</span>
         <h2 class="section-h2">No infrastructure to babysit</h2>
-        <p class="section-desc">Vector search, sitemap crawling, and cron scheduling run on agent404.dev. You ship middleware; we keep the index warm.</p>
+        <p class="section-desc">Vector search, sitemap crawling, and cron scheduling run on agent404.bharath.sh. You ship middleware; we keep the index warm.</p>
       </div>
 
       <div class="features-grid">

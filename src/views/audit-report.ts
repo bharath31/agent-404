@@ -292,7 +292,7 @@ export function auditReportPageHtml(report: StandingAuditReport): string {
       <a href="/" class="btn btn-secondary">What is agent-404?</a>
     </div>
 
-    <footer>agent404.dev &middot; Autonomous 404 Recovery for GPTBot, ClaudeBot &amp; Perplexity</footer>
+    <footer>agent404.bharath.sh &middot; Autonomous 404 Recovery for GPTBot, ClaudeBot &amp; Perplexity</footer>
   </div>
 </body>
 </html>

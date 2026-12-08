@@ -53,7 +53,7 @@ export function InstallationSnippets({ siteId, publicKey }: { siteId: string; pu
 		next: { name: "Next.js", file: "middleware.ts", code: `import { agent404 } from "@agent404/next";\n\nexport const middleware = agent404({\n  apiKey: process.env.AGENT404_PUBLIC_KEY ?? "${publicKey}",\n});\n\nexport const config = {\n  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],\n};` },
 		cloudflare: { name: "Cloudflare", file: "worker.ts", code: `import { agent404Worker } from "@agent404/cloudflare";\n\nexport default agent404Worker({\n  apiKey: "${publicKey}", // public, read-only\n});` },
 		express: { name: "Express", file: "server.ts", code: `import { recoverExpress404 } from "@agent404/express";\n\napp.use(async (req, res) => {\n  const recovered = await recoverExpress404(req, "<h1>Not Found</h1>", {\n    apiKey: process.env.AGENT404_PUBLIC_KEY ?? "${publicKey}",\n  });\n  res.status(404);\n  recovered.headers.forEach((value, name) => res.setHeader(name, value));\n  res.send(await recovered.text());\n});` },
-		html: { name: "HTML", file: "before </body>", code: `<script\n  src="https://www.agent404.dev/agent-404.min.js"\n  data-site-id="${siteId}"\n  data-public-key="${publicKey}"\n  defer\n></script>` },
+		html: { name: "HTML", file: "before </body>", code: `<script\n  src="https://agent404.bharath.sh/agent-404.min.js"\n  data-site-id="${siteId}"\n  data-public-key="${publicKey}"\n  defer\n></script>` },
 	}), [publicKey, siteId]);
 	async function copy() { await navigator.clipboard.writeText(snippets[framework].code); setCopied(true); setTimeout(() => setCopied(false), 1500); }
 	return <div className={styles.snippetBox}>

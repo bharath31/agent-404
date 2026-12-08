@@ -128,7 +128,7 @@ export function generateAuditOgSvg(report: StandingAuditReport): string {
 
   <!-- Footer -->
   <g transform="translate(80, 560)">
-    <text x="0" y="0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="500" fill="#64748B">agent404.dev · Autonomous 404 Recovery for GPTBot, ClaudeBot &amp; Perplexity</text>
+    <text x="0" y="0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="500" fill="#64748B">agent404.bharath.sh · Autonomous 404 Recovery for GPTBot, ClaudeBot &amp; Perplexity</text>
   </g>
 </svg>`;
 }

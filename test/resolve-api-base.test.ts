@@ -12,7 +12,9 @@ function script(attrs: Record<string, string | null>) {
 
 describe("resolveApiBase", () => {
 	it("uses the canonical origin instead of script.src", () => {
-		expect(resolveApiBase(script({}))).toBe(DEFAULT_API_BASE);
+		expect(resolveApiBase(script({ src: "https://cdn.example.com/agent-404.min.js" }))).toBe(
+			"https://agent404.bharath.sh",
+		);
 		expect(DEFAULT_API_BASE).toBe(CANONICAL_ORIGIN);
 	});
 

@@ -151,8 +151,8 @@ import { resolveApiBase } from "./resolve-api-base.js";
 		const statusBit = status ? ` (HTTP ${status})` : "";
 		console.warn(
 			`[agent-404] ${operation}${statusBit}. The host page is unaffected. ` +
-				"If this is a CORS error, use https://www.agent404.dev (not the apex) — " +
-				"redirects break preflight. Verify with GET /api/install/status or the dashboard.",
+				`If this is a CORS error, make sure ${apiBase} is the direct API origin. ` +
+				"Redirects can break preflight. Verify with GET /api/install/status or the dashboard.",
 			err ?? "",
 		);
 	}

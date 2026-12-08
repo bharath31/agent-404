@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { CANONICAL_ORIGIN } from "@/config";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
@@ -7,7 +8,7 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-	metadataBase: new URL("https://www.agent404.dev"),
+	metadataBase: new URL(CANONICAL_ORIGIN),
 	title: {
 		default: "agent-404 — Recovery infrastructure for AI agents",
 		template: "%s · agent-404",

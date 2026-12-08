@@ -2,7 +2,7 @@
  * Branded sign-in page for the embedded passwordless flow.
  *
  * Reuses the site design system (dark, Inter + JetBrains Mono) so the login
- * experience matches agent404.dev instead of the Auth0 default Universal
+ * experience matches agent404.bharath.sh instead of the Auth0 default Universal
  * Login card.
  *
  * Signature: the emerald "404" brand mark (the site favicon as a glowing

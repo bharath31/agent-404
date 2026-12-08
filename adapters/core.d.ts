@@ -1,4 +1,4 @@
-export declare const DEFAULT_API_BASE = "https://www.agent404.dev";
+export declare const DEFAULT_API_BASE = "https://agent404.bharath.sh";
 export type Suggestion = {
     url: string;
     title: string;

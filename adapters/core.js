@@ -1,4 +1,4 @@
-const DEFAULT_API_BASE = "https://www.agent404.dev";
+const DEFAULT_API_BASE = "https://agent404.bharath.sh";
 function buildJsonLd(suggestions) {
   return {
     "@context": "https://schema.org",

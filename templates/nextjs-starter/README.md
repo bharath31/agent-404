@@ -1,10 +1,10 @@
 # Next.js 404 Recovery Middleware
 
-Add Agent 404 HTTP-layer suggestions to your Next.js application powered by [agent404.dev](https://www.agent404.dev).
+Add Agent 404 HTTP-layer suggestions to your Next.js application powered by [agent404.bharath.sh](https://agent404.bharath.sh).
 
 ## Quick Setup
 
-1. Register your domain at **[agent404.dev](https://www.agent404.dev)** to obtain your read-only public key (`pk_...`).
+1. Register your domain at **[agent404.bharath.sh](https://agent404.bharath.sh)** to obtain your read-only public key (`pk_...`).
 2. Copy `middleware.ts` into your Next.js project root (or `src/`).
 3. Add your public key to `.env.local`:
    ```env
