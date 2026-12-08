@@ -43,6 +43,11 @@ export async function testD1Generation({ config, state }) {
   await storage.touchPage(claimed.id, url, snapshot);
   assert.equal((await db.prepare('SELECT last_seen FROM pages WHERE site_id = ?').bind(claimed.id).first()).last_seen, 1);
   assert.equal(await storage.getPageContentHash(claimed.id, url, snapshot), null);
+  // Both the hinted and fallback page reads must use the old authorization
+  // snapshot in the SQL statement, not merely check it before reclaim.
+  assert.deepEqual(await storage.getPages(claimed.id, { snapshot, pathHint: 'same' }), []);
+  assert.deepEqual(await storage.getPages(claimed.id, { snapshot }), []);
+  assert.equal((await storage.getPages(claimed.id, { snapshot: claimed }))[0].title, 'new');
  } finally { await platform.dispose(); }
  console.log('Local D1 stale generation write contracts passed');
 }

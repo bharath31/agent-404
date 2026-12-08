@@ -352,7 +352,10 @@ type SuggestionPayload = {
 
 async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string, snapshot?: SiteRecord): Promise<SuggestionPayload> {
 	const deadUrl = normalizeDeadUrl(rawUrl);
-	const cached = getCachedSuggest(siteId, deadUrl) as SuggestionPayload | null;
+	// D1 site IDs survive reclaim. Do not share cache entries across ownership
+	// generations; disable this best-effort cache until it can be validated
+	// against the live generation at the point of use.
+	const cached = storage instanceof D1Storage ? null : getCachedSuggest(siteId, deadUrl) as SuggestionPayload | null;
 	if (cached) {
 		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent, snapshot));
 		return cached;
@@ -367,13 +370,13 @@ async function generateSuggestions(storage: StorageAdapter, siteId: string, rawU
 		if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
 	}
 	if (!pages) {
-		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl) });
-		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500 });
+		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl), snapshot });
+		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500, snapshot });
 	}
 	const suggestions = findSuggestions(deadUrl, pages, deadUrlEmbedding);
 	const payload = { deadUrl, suggestions, jsonLd: buildJsonLd(suggestions) };
 	schedule(() => logSuggestions(storage, siteId, deadUrl, payload, userAgent, snapshot));
-	setCachedSuggest(siteId, deadUrl, payload);
+	if (!(storage instanceof D1Storage)) setCachedSuggest(siteId, deadUrl, payload);
 	return payload;
 }
 
@@ -423,7 +426,7 @@ async function handleAnalyze(request: Request, storage: StorageAdapter): Promise
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write", true);
 	if (auth instanceof Response) return addHeaders(auth, limit.headers);
-	const pages = await storage.getPages(auth.siteId);
+	const pages = await storage.getPages(auth.siteId, { snapshot: auth.site });
 	if (!pages.length) return json(request, { error: "No pages indexed for this site" }, 400, limit.headers);
 	return json(request, await analyzeSite(pages.map((page) => ({ url: page.url, title: page.title })), auth.site.domain), 200, limit.headers);
 }

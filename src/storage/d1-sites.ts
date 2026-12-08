@@ -627,23 +627,25 @@ export class D1Storage implements StorageAdapter {
 
 	async getPages(
 		siteId: string,
-		opts?: { limit?: number; pathHint?: string },
+		opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord },
 	): Promise<PageRecord[]> {
+		if (opts?.snapshot && opts.snapshot.id !== siteId) return [];
+		const guard = this.generationGuard(opts?.snapshot);
 		const limit = Math.min(Math.max(opts?.limit ?? 500, 1), 500);
 		const hint = (opts?.pathHint ?? "").replace(/[%_]/g, "").trim();
 		if (hint) {
 			const like = `%${hint}%`;
 			const result = await this.db.prepare(`
 				SELECT * FROM pages
-				WHERE site_id = ? AND (url LIKE ? OR title LIKE ?)
+				WHERE site_id = ? AND (url LIKE ? OR title LIKE ?) ${guard.sql}
 				ORDER BY last_seen DESC, id DESC
 				LIMIT ?
-			`).bind(siteId, like, like, limit).all<PageRow>();
+			`).bind(siteId, like, like, ...guard.args, limit).all<PageRow>();
 			return (result.results ?? []).map((row) => this.mapPageRow(row));
 		}
 		const result = await this.db.prepare(`
-			SELECT * FROM pages WHERE site_id = ? ORDER BY last_seen DESC, id DESC LIMIT ?
-		`).bind(siteId, limit).all<PageRow>();
+			SELECT * FROM pages WHERE site_id = ? ${guard.sql} ORDER BY last_seen DESC, id DESC LIMIT ?
+		`).bind(siteId, ...guard.args, limit).all<PageRow>();
 		return (result.results ?? []).map((row) => this.mapPageRow(row));
 	}
 
