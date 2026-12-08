@@ -35,8 +35,8 @@ export async function testD1Cron({ config, state }) {
   await db.prepare('UPDATE sites SET last_cron_at = NULL, cron_attempt_at = NULL WHERE id = ?').bind(site.id).run();
   await storage.upsertPage(site.id, { url: 'https://cron.example/race', title: '', description: '', headings: '[]' });
   await db.prepare('UPDATE pages SET last_seen = 1 WHERE site_id = ?').bind(site.id).run();
-  globalThis.fetch = async () => {
-   await db.prepare("UPDATE sites SET owner_sub = 'new-owner', verification_token = 'new-generation' WHERE id = ?").bind(site.id).run();
+  globalThis.fetch = async (url) => {
+   if (!String(url).includes('agent404-probe-')) await db.prepare("UPDATE sites SET owner_sub = 'new-owner', verification_token = 'new-generation' WHERE id = ?").bind(site.id).run();
    return new Response('<urlset/>');
   };
   assert.equal((await runD1Cron(storage)).processed, 0);
@@ -72,6 +72,56 @@ export async function testD1Cron({ config, state }) {
   const bulk = await runD1Cron(storage);
   assert.equal(bulk.results[0].pruned, 1000);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM pages WHERE site_id = ?').bind(a.site.id).first()).n, 1);
+
+  // Real D1 overlapping claims, expiry/reclaim and owner-generation races.
+  await db.prepare('DELETE FROM sites').run();
+  const p1 = await storage.createSite('probe-one.example', 'owner');
+  const p2 = await storage.createSite('probe-two.example', 'owner');
+  await storage.markVerified(p1.id); await storage.markVerified(p2.id);
+  await storage.createSite('probe-unverified.example', 'owner');
+  const [x, y] = await Promise.all([cron.claimProbe(), cron.claimProbe()]);
+  assert(x && y && x.site.id !== y.site.id);
+  assert.equal(await cron.claimProbe(), null, 'unverified site is never claimed');
+  const probe = { siteId: x.site.id, probePath: '/test', status: 404, verdict: 'unrecovered_404', hasLinkHeaders: false, hasJsonLd: false, linkHeader: null, summary: 'test', source: 'cron' };
+  await db.prepare('UPDATE sites SET probe_claim_until = 1, probe_attempt_at = NULL WHERE id = ?').bind(x.site.id).run();
+  const reclaimed = await cron.claimProbe();
+  assert.equal(reclaimed.site.id, x.site.id);
+  assert.equal(await cron.completeProbe(x.site, x.token, probe), false, 'expired lease cannot write');
+  await cron.releaseProbe(x.site.id, x.token);
+  assert.equal(await cron.completeProbe(reclaimed.site, reclaimed.token, probe), true, 'old release cannot clear new lease');
+  assert.equal(await cron.completeProbe(reclaimed.site, reclaimed.token, probe), false, 'lease is consumed exactly once');
+  await cron.releaseProbe(reclaimed.site.id, reclaimed.token);
+  await storage.rotateReclaimToken(y.site.id);
+  await storage.reclaimSite(y.site.id, 'replacement');
+  assert.equal(await cron.completeProbe(y.site, y.token, { ...probe, siteId: y.site.id }), false, 'reclaim invalidates write');
+  await cron.releaseProbe(y.site.id, y.token);
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM install_probes').first()).n, 1);
+
+  await db.prepare('DELETE FROM sites').run();
+  const live = await storage.createSite('scheduled-probe.example', 'owner');
+  await storage.markVerified(live.id);
+  await storage.createSite('scheduled-unverified.example', 'owner');
+  globalThis.fetch = async (url) => String(url).includes('agent404-probe-')
+   ? new Response('missing', { status: 404 }) : new Response('<urlset/>');
+  const scheduled = await runD1Cron(storage);
+  assert.equal(scheduled.probesRan, 1);
+  assert.equal(scheduled.processed, 1, 'probe does not starve crawl');
+  assert.equal((await storage.getLatestInstallProbe(live.id)).source, 'cron');
+  assert.equal((await runD1Cron(storage)).probesRan, 0, 'recent probe is not repeated');
+
+  await db.prepare('DELETE FROM sites').run();
+  const race = await storage.createSite('probe-race.example', 'owner');
+  await storage.markVerified(race.id);
+  globalThis.fetch = async (url) => {
+   if (String(url).includes('agent404-probe-')) {
+    await storage.rotateReclaimToken(race.id);
+    await storage.reclaimSite(race.id, 'new-owner');
+    return new Response('missing', { status: 404 });
+   }
+   return new Response('<urlset/>');
+  };
+  assert.equal((await runD1Cron(storage)).probesRan, 0);
+  assert.equal(await storage.getLatestInstallProbe(race.id), null, 'in-flight fetch cannot write after reclaim');
  } finally { globalThis.fetch = originalFetch; await platform.dispose(); }
  console.log('Local D1 cron failed/empty/race/backlog/overlap contracts passed');
 }
