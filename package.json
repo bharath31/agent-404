@@ -38,7 +38,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "deploy": "vercel --prod",
+    "build:workers": "opennextjs-cloudflare build",
+    "preview:workers": "opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "deploy:vercel": "vercel --prod",
     "build:script": "tsx script/build.ts",
     "build:types": "tsc -p tsconfig.adapters.json",
     "build:packages": "tsx script/build-packages.ts all",
@@ -48,6 +51,7 @@
     "labels:sample": "tsx scripts/label-suggestions.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:workers": "node --import tsx test/workers-preview-smoke.mjs",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:browser": "npx playwright test"
   },
@@ -57,12 +61,13 @@
     "@neondatabase/serverless": "^1.0.2",
     "@vercel/analytics": "^2.0.1",
     "geist": "^1.7.2",
-    "next": "^16.3.2",
+    "next": "16.4.6",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@auth0/auth0-server-js": "^1.12.1",
+    "@opennextjs/cloudflare": "1.20.20",
     "@playwright/test": "^1.58.2",
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.18",
@@ -71,6 +76,7 @@
     "hono": "^4.13.3",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "wrangler": "4.171.1"
   }
 }

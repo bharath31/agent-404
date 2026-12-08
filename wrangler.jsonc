@@ -1,0 +1,15 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "agent-404",
+	"main": "cloudflare-worker.mjs",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+	"keep_vars": true,
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS",
+		// Use Next routing so public assets keep the headers in next.config.ts.
+		"run_worker_first": true,
+		"html_handling": "none"
+	}
+}

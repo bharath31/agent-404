@@ -26,6 +26,12 @@ export function getEnvValue(
 	return "";
 }
 
+/** Server-side origin for this installation, not the published client default. */
+export function getAppBaseUrl(env?: Record<string, unknown>): string {
+	return (getEnvValue("APP_BASE_URL", env) || getEnvValue("BASE_URL", env) || CANONICAL_ORIGIN)
+		.replace(/\/+$/, "");
+}
+
 export function getDatabaseUrl(env?: Record<string, unknown>): string {
 	return (
 		getEnvValue("DATABASE_URL", env) ||

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cache, type ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { CANONICAL_ORIGIN, getDatabaseUrl } from "@/config";
+import { getAppBaseUrl, getDatabaseUrl } from "@/config";
 import { PostgresStorage } from "@/storage/postgres";
 import type { StandingAuditReport } from "@/types";
 import styles from "./report.module.css";
@@ -32,6 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 	const { report } = result;
 	const title = `${report.domain} agent readiness: ${report.score}/100`;
 	const description = report.summary.recommendation;
+	const appBaseUrl = getAppBaseUrl();
 	return {
 		title,
 		description,
@@ -39,8 +40,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 			title,
 			description,
 			type: "website",
-			url: `${CANONICAL_ORIGIN}${report.permalink}`,
-			images: [{ url: `${CANONICAL_ORIGIN}${report.ogImageUrl}`, width: 1200, height: 630 }],
+			url: `${appBaseUrl}${report.permalink}`,
+			images: [{ url: `${appBaseUrl}${report.ogImageUrl}`, width: 1200, height: 630 }],
 		},
 	};
 }
