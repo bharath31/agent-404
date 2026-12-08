@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { getAppBaseUrl } from "../src/config";
+import { installationSnippets } from "../src/components/dashboard/installation-controls";
 import { RecoveryChart } from "../src/components/dashboard/recovery-chart";
 import { RecoveryTrace } from "../src/components/dashboard/recovery-trace";
 
@@ -33,6 +35,25 @@ describe("Next dashboard UI", () => {
 		expect(css).toContain('"Instrument Sans Variable"');
 		expect(css).toContain('"IBM Plex Mono"');
 		expect(css).toContain("prefers-reduced-motion: reduce");
+	});
+
+	it.each([
+		[undefined, undefined, "https://agent404.bharath.sh"],
+		[undefined, "https://legacy.example", "https://legacy.example"],
+		[" https://instance.example/ ", "https://legacy.example", "https://instance.example"],
+	])("targets the instance origin in the adapter and HTML snippets (%s, %s)", (appBaseUrl, baseUrl, expected) => {
+		vi.stubEnv("APP_BASE_URL", appBaseUrl);
+		vi.stubEnv("BASE_URL", baseUrl);
+		try {
+			const snippets = installationSnippets({ siteId: "site_1", publicKey: "pk_example", apiBase: getAppBaseUrl() });
+			for (const framework of ["next", "cloudflare", "express"] as const) {
+				expect(snippets[framework].code).toContain(`apiBase: "${expected}"`);
+			}
+			expect(snippets.html.code).toContain(`src="${expected}/agent-404.min.js"`);
+			expect(snippets.html.code).toContain(`data-api-base="${expected}"`);
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("ships every site-scoped route as a separate page", async () => {

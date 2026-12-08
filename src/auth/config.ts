@@ -1,4 +1,4 @@
-import { CANONICAL_ORIGIN } from "../config";
+import { getAppBaseUrl } from "../config";
 
 export type Auth0AppConfig = {
 	domain: string;
@@ -41,8 +41,7 @@ export function readAuth0Config(
 	const clientID = readEnv(env, "AUTH0_CLIENT_ID");
 	const clientSecret = readEnv(env, "AUTH0_CLIENT_SECRET");
 	const sessionSecret = readEnv(env, "AUTH0_SESSION_ENCRYPTION_KEY");
-	const baseURL =
-		readEnv(env, "APP_BASE_URL") || readEnv(env, "BASE_URL") || CANONICAL_ORIGIN;
+	const baseURL = getAppBaseUrl(env);
 
 	if (!domain || !clientID || !clientSecret || sessionSecret.length < 32) {
 		return null;

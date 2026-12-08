@@ -1,0 +1,11 @@
+# Runtime inputs for local Wrangler or the Deploy to Cloudflare wizard.
+# Replace every placeholder. Never commit the real .dev.vars file.
+APP_BASE_URL="https://agent404.example.com"
+DATABASE_URL="postgresql://USER:PASSWORD@NEON_HOST/DATABASE?sslmode=require"
+AUTH0_DOMAIN="YOUR_TENANT.auth0.com"
+AUTH0_CLIENT_ID="REPLACE_ME"
+AUTH0_CLIENT_SECRET="REPLACE_ME"
+AUTH0_SESSION_ENCRYPTION_KEY="REPLACE_WITH_RANDOM_32_OR_MORE_CHARACTERS"
+RESEND_API_KEY="REPLACE_ME"
+RESEND_FROM="agent-404 <otp@example.com>"
+CRON_SECRET="REPLACE_WITH_SEPARATE_RANDOM_SECRET"

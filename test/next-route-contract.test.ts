@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { issueSessionCookie, sessionCookieString } from "../src/auth/otp";
 import { requestOwner, requireSameOrigin } from "../src/lib/http/auth";
@@ -216,6 +216,23 @@ describe("branded auth and operator documents", () => {
 		expect(response.status).toBe(302);
 		expect(setCookie).toContain("a404_session=");
 		expect(setCookie).toContain("appSession=");
+	});
+
+	it("uses the configured instance origin for the Auth0 logout return, not request headers", () => {
+		configureAuth();
+		vi.stubEnv("APP_BASE_URL", "https://instance.example");
+		vi.stubEnv("BASE_URL", "https://legacy.example");
+		try {
+			const response = logout(new Request("https://proxy.example/auth/logout?return_to=%2Fdemo", {
+				headers: { "x-forwarded-host": "wrong.example" },
+			}));
+			const location = new URL(response.headers.get("location")!);
+			expect(response.status).toBe(302);
+			expect(location.origin).toBe("https://tenant.example.auth0.com");
+			expect(location.searchParams.get("returnTo")).toBe("https://instance.example/demo");
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("renders no-data operator metrics honestly", () => {
