@@ -69,11 +69,16 @@ describe("adapters/next", () => {
 		expect(fetchMock).toHaveBeenCalled();
 	});
 
-	it("notFoundSuggestions returns ranked links for not-found.tsx", async () => {
-		stubSuggestAndOrigin();
+	it.each([
+		["hosted default", undefined, "https://agent404.bharath.sh/api/suggest"],
+		["self-host override", "https://api.example.com/", "https://api.example.com/api/suggest"],
+	])("notFoundSuggestions returns ranked links via the %s", async (_label, apiBase, endpoint) => {
+		const fetchMock = stubSuggestAndOrigin();
 		const list = await notFoundSuggestions(new Request("https://docs.example.com/v2/auth"), {
 			apiKey: "pk_test",
+			apiBase,
 		});
+		expect(String(fetchMock.mock.calls[0]?.[0])).toBe(endpoint);
 		expect(list[0].url).toContain("/v3/auth");
 	});
 });

@@ -3,7 +3,7 @@ import { handleApiRequest } from "../src/lib/http/api-handler";
 
 function demoRequest(path: string, forwardedFor = `test-${Math.random()}`) {
 	return handleApiRequest(
-		new Request(`https://www.agent404.dev${path}`, {
+		new Request(`https://agent404.bharath.sh${path}`, {
 			headers: { "x-forwarded-for": forwardedFor },
 		}),
 		["demo", "sitemap"],

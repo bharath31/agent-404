@@ -3,13 +3,13 @@
 > HTTP-layer semantic 404 recovery for AI agents (ClaudeBot, GPTBot, Perplexity) and human users.
 
 ## Documentation & Skills
-- Agent Skill: https://www.agent404.dev/skills/agent-404/SKILL.md
-- Skill Raw: https://www.agent404.dev/skills/agent-404
-- API Reference: https://www.agent404.dev/api/suggest
-- Health & Install Status: https://www.agent404.dev/api/install/status
+- Agent Skill: https://agent404.bharath.sh/skills/agent-404/SKILL.md
+- Skill Raw: https://agent404.bharath.sh/skills/agent-404
+- API Reference: https://agent404.bharath.sh/api/suggest
+- Health & Install Status: https://agent404.bharath.sh/api/install/status
 
 ## Quick Install (Adapters)
 - Next.js: npm install @agent404/next
 - Cloudflare Workers: npm install @agent404/cloudflare
 - Express: npm install @agent404/express
-- HTML Script Tag: <script src="https://www.agent404.dev/agent404.js" data-site-id="YOUR_SITE_ID" data-public-key="pk_..." defer></script>
+- HTML Script Tag: <script src="https://agent404.bharath.sh/agent-404.min.js" data-site-id="YOUR_SITE_ID" data-public-key="pk_..." defer></script>

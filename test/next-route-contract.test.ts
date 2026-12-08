@@ -49,7 +49,7 @@ afterEach(() => {
 
 describe("Next Route Handler contracts", () => {
 	it("preserves health JSON, CORS, and security headers", async () => {
-		const request = new Request("https://www.agent404.dev/api/health", {
+		const request = new Request("https://agent404.bharath.sh/api/health", {
 			headers: { Origin: "https://docs.example.com" },
 		});
 		const response = await handleApiRequest(request, ["health"]);
@@ -61,7 +61,7 @@ describe("Next Route Handler contracts", () => {
 	});
 
 	it("answers preflight without requiring database configuration", async () => {
-		const request = new Request("https://www.agent404.dev/api/suggest", {
+		const request = new Request("https://agent404.bharath.sh/api/suggest", {
 			method: "OPTIONS",
 			headers: { Origin: "https://customer.example" },
 		});
@@ -73,7 +73,7 @@ describe("Next Route Handler contracts", () => {
 
 	it("returns a controlled 503 when storage is missing", async () => {
 		const response = await handleApiRequest(
-			new Request("https://www.agent404.dev/api/suggest?url=/dead"),
+			new Request("https://agent404.bharath.sh/api/suggest?url=/dead"),
 			["suggest"],
 		);
 		expect(response.status).toBe(503);
@@ -86,19 +86,19 @@ describe("Next Route Handler contracts", () => {
 				? { site, keyType: "secret" as const }
 				: key === site.publicKey ? { site, keyType: "public" as const } : null,
 		} as unknown as PostgresStorage;
-		const missing = await handleApiRequest(new Request("https://www.agent404.dev/api/register", { method: "POST" }), ["register"], { storage });
+		const missing = await handleApiRequest(new Request("https://agent404.bharath.sh/api/register", { method: "POST" }), ["register"], { storage });
 		expect(missing.status).toBe(401);
 		expect(await missing.json()).toEqual({ error: "Missing x-api-key header" });
-		const publicWrite = await handleApiRequest(new Request("https://www.agent404.dev/api/register", {
+		const publicWrite = await handleApiRequest(new Request("https://agent404.bharath.sh/api/register", {
 			method: "POST", headers: { "x-api-key": site.publicKey },
 		}), ["register"], { storage });
 		expect(publicWrite.status).toBe(403);
 		expect(await publicWrite.json()).toEqual({ error: "Public key cannot write. Use the secret key on the server, not in page HTML." });
-		const browserSecret = await handleApiRequest(new Request("https://www.agent404.dev/api/register", {
+		const browserSecret = await handleApiRequest(new Request("https://agent404.bharath.sh/api/register", {
 			method: "POST", headers: { "x-api-key": site.apiKey, Origin: "https://example.com" },
 		}), ["register"], { storage });
 		expect(browserSecret.status).toBe(403);
-		const crossDomainPublic = await handleApiRequest(new Request("https://www.agent404.dev/api/suggest?url=/dead", {
+		const crossDomainPublic = await handleApiRequest(new Request("https://agent404.bharath.sh/api/suggest?url=/dead", {
 			headers: { "x-api-key": site.publicKey, Origin: "https://attacker.example" },
 		}), ["suggest"], { storage });
 		expect(crossDomainPublic.status).toBe(403);
@@ -115,8 +115,8 @@ describe("Next Route Handler contracts", () => {
 				? { ok: false as const, reason: "overlap_active" as const, retryAt: previousKeyExpiresAt }
 				: { ok: true as const, result: { siteId: site.id, kind: "secret" as const, key: "key_rotated", previousKeyExpiresAt, rotatedAt } },
 		} as unknown as PostgresStorage;
-		const makeRequest = () => new Request(`https://www.agent404.dev/api/sites/${site.id}/keys/secret/rotate`, {
-			method: "POST", headers: { Cookie: cookie, Origin: "https://www.agent404.dev" },
+		const makeRequest = () => new Request(`https://agent404.bharath.sh/api/sites/${site.id}/keys/secret/rotate`, {
+			method: "POST", headers: { Cookie: cookie, Origin: "https://agent404.bharath.sh" },
 		});
 		const success = await handleApiRequest(makeRequest(), ["sites", site.id, "keys", "secret", "rotate"], { storage });
 		expect(success.status).toBe(201);
@@ -134,9 +134,9 @@ describe("Next Route Handler contracts", () => {
 			getSite: async () => site,
 			deleteOwnedSite: async () => { deleted = true; return true; },
 		} as unknown as PostgresStorage;
-		const call = (domain: string) => handleApiRequest(new Request(`https://www.agent404.dev/api/sites/${site.id}`, {
+		const call = (domain: string) => handleApiRequest(new Request(`https://agent404.bharath.sh/api/sites/${site.id}`, {
 			method: "DELETE",
-			headers: { Cookie: cookie, Origin: "https://www.agent404.dev", "Content-Type": "application/json" },
+			headers: { Cookie: cookie, Origin: "https://agent404.bharath.sh", "Content-Type": "application/json" },
 			body: JSON.stringify({ domain }),
 		}), ["sites", site.id], { storage });
 		const mismatch = await call("EXAMPLE.com");
@@ -152,9 +152,9 @@ describe("Next Route Handler contracts", () => {
 		const storage = {
 			getSiteByDomain: async () => site,
 		} as unknown as PostgresStorage;
-		const response = await handleApiRequest(new Request("https://www.agent404.dev/api/sites", {
+		const response = await handleApiRequest(new Request("https://agent404.bharath.sh/api/sites", {
 			method: "POST",
-			headers: { Cookie: cookie, Origin: "https://www.agent404.dev", "Content-Type": "application/json" },
+			headers: { Cookie: cookie, Origin: "https://agent404.bharath.sh", "Content-Type": "application/json" },
 			body: JSON.stringify({ domain: site.domain }),
 		}), ["sites"], { storage });
 		expect(response.status).toBe(200);
@@ -174,7 +174,7 @@ describe("Next owner session boundary", () => {
 			{ sub: "auth0|owner", email: "owner@example.com", iss: "https://tenant.example.auth0.com" },
 			process.env.AUTH0_SESSION_ENCRYPTION_KEY,
 		);
-		const request = new Request("https://www.agent404.dev/api/sites", {
+		const request = new Request("https://agent404.bharath.sh/api/sites", {
 			headers: { Cookie: sessionCookieString(cookie.value, cookie.maxAge).split(";")[0] },
 		});
 		const owner = requestOwner(request);
@@ -186,9 +186,9 @@ describe("Next owner session boundary", () => {
 	});
 
 	it("rejects cross-origin cookie mutations", async () => {
-		const response = requireSameOrigin(new Request("https://www.agent404.dev/api/sites", {
+		const response = requireSameOrigin(new Request("https://agent404.bharath.sh/api/sites", {
 			method: "POST",
-			headers: { Origin: "https://attacker.example", Host: "www.agent404.dev" },
+			headers: { Origin: "https://attacker.example", Host: "agent404.bharath.sh" },
 		}));
 		expect(response?.status).toBe(403);
 		expect(await response?.json()).toEqual({ error: "Invalid request origin" });
@@ -201,7 +201,7 @@ describe("branded auth and operator documents", () => {
 		process.env.AUTH0_CLIENT_ID = "client";
 		process.env.AUTH0_CLIENT_SECRET = "secret";
 		process.env.AUTH0_SESSION_ENCRYPTION_KEY = "a".repeat(32);
-		const response = await loginPage(new Request("https://www.agent404.dev/auth/login?return_to=%2Fdashboard"));
+		const response = await loginPage(new Request("https://agent404.bharath.sh/auth/login?return_to=%2Fdashboard"));
 		const body = await response.text();
 		expect(response.status).toBe(200);
 		expect(body).toContain('action="/auth/login/code"');
@@ -211,7 +211,7 @@ describe("branded auth and operator documents", () => {
 	});
 
 	it("clears both current and compatibility sessions on logout", () => {
-		const response = logout(new Request("https://www.agent404.dev/auth/logout"));
+		const response = logout(new Request("https://agent404.bharath.sh/auth/logout"));
 		const setCookie = response.headers.get("set-cookie") || "";
 		expect(response.status).toBe(302);
 		expect(setCookie).toContain("a404_session=");
@@ -234,13 +234,13 @@ describe("branded auth and operator documents", () => {
 
 describe("Next dashboard proxy", () => {
 	it("returns a controlled page when database configuration is absent", () => {
-		const response = proxy(new NextRequest("https://www.agent404.dev/dashboard"));
+		const response = proxy(new NextRequest("https://agent404.bharath.sh/dashboard"));
 		expect(response.status).toBe(503);
 		expect(response.headers.get("content-type")).toContain("text/html");
 	});
 
 	it("keeps CORS on controlled API configuration errors", async () => {
-		const response = proxy(new NextRequest("https://www.agent404.dev/api/suggest?url=/dead", {
+		const response = proxy(new NextRequest("https://agent404.bharath.sh/api/suggest?url=/dead", {
 			headers: { Origin: "https://customer.example" },
 		}));
 		expect(response.status).toBe(503);
@@ -254,7 +254,7 @@ describe("Next dashboard proxy", () => {
 		process.env.AUTH0_CLIENT_ID = "client";
 		process.env.AUTH0_CLIENT_SECRET = "secret";
 		process.env.AUTH0_SESSION_ENCRYPTION_KEY = "a".repeat(32);
-		const response = proxy(new NextRequest("https://www.agent404.dev/dashboard/example.com/activity?range=7d"));
+		const response = proxy(new NextRequest("https://agent404.bharath.sh/dashboard/example.com/activity?range=7d"));
 		expect(response.status).toBe(302);
 		const location = new URL(response.headers.get("location")!);
 		expect(location.pathname).toBe("/auth/login");
@@ -273,7 +273,7 @@ describe("Next dashboard proxy", () => {
 			process.env.AUTH0_SESSION_ENCRYPTION_KEY,
 			eightDaysAgo,
 		);
-		const response = proxy(new NextRequest("https://www.agent404.dev/dashboard", {
+		const response = proxy(new NextRequest("https://agent404.bharath.sh/dashboard", {
 			headers: { Cookie: sessionCookieString(cookie.value, cookie.maxAge).split(";")[0] },
 		}));
 		expect(response.status).toBe(200);

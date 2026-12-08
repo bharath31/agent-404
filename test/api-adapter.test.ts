@@ -7,7 +7,7 @@ const context = (path: string[]) => ({ params: Promise.resolve({ path }) });
 describe("Next App Router adapters", () => {
 	it("dispatches the preserved health contract through the native route", async () => {
 		const response = await GET(
-			new Request("https://www.agent404.dev/api/health"),
+			new Request("https://agent404.bharath.sh/api/health"),
 			context(["health"]),
 		);
 		expect(response.status).toBe(200);
@@ -17,7 +17,7 @@ describe("Next App Router adapters", () => {
 
 	it("keeps method dispatch native instead of forwarding to a catch-all server adapter", async () => {
 		const response = await POST(
-			new Request("https://www.agent404.dev/api/health", { method: "POST" }),
+			new Request("https://agent404.bharath.sh/api/health", { method: "POST" }),
 			context(["health"]),
 		);
 		expect(response.status).toBe(404);
@@ -25,7 +25,7 @@ describe("Next App Router adapters", () => {
 	});
 
 	it("answers CORS preflights without consuming a request body", async () => {
-		const request = new Request("https://www.agent404.dev/api/sites", {
+		const request = new Request("https://agent404.bharath.sh/api/sites", {
 			method: "OPTIONS",
 			headers: { Origin: "https://customer.example" },
 		});
@@ -37,7 +37,7 @@ describe("Next App Router adapters", () => {
 
 	it("moves legacy Auth0 callbacks into the branded OTP reauthentication path", () => {
 		const response = authCallback(
-			new Request("https://www.agent404.dev/auth/callback?returnTo=%2Fdashboard%2Fexample.com"),
+			new Request("https://agent404.bharath.sh/auth/callback?returnTo=%2Fdashboard%2Fexample.com"),
 		);
 		expect(response.status).toBe(302);
 		const location = new URL(response.headers.get("location")!);

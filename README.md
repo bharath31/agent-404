@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.agent404.dev"><img src="https://img.shields.io/badge/hosted_service-agent404.dev-10b981?style=flat&logo=cloudflare&logoColor=white" alt="Hosted Service"></a>
+  <a href="https://agent404.bharath.sh"><img src="https://img.shields.io/badge/hosted_service-agent404.bharath.sh-10b981?style=flat&logo=cloudflare&logoColor=white" alt="Hosted Service"></a>
   <a href="https://www.npmjs.com/package/@agent404/next"><img src="https://img.shields.io/npm/v/@agent404/next?color=blue&label=npm%20@agent404/next" alt="npm package"></a>
   <a href="https://github.com/bharath31/agent-404/actions"><img src="https://img.shields.io/github/actions/workflow/status/bharath31/agent-404/ci.yml?label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
@@ -17,16 +17,16 @@ When you restructure documentation or deprecate an API route, AI coding assistan
 
 **agent-404** intercepts requests at the HTTP middleware layer. It returns ranked destination routes in **RFC 5988 `Link: rel="alternate"` headers**, **`schema.org/ItemList` JSON-LD**, and **JSON payloads** so agents self-correct in one hop.
 
-> 🚀 **Get Started in 60 Seconds on [agent404.dev](https://www.agent404.dev):**
-> Free to start with zero infrastructure to manage. `agent404.dev` provides daily sitemap synchronization, vector embeddings, edge caching (<25ms), and live agent analytics out of the box.
+> 🚀 **Get Started in 60 Seconds on [agent404.bharath.sh](https://agent404.bharath.sh):**
+> Free to start with zero infrastructure to manage. `agent404.bharath.sh` provides daily sitemap synchronization, vector embeddings, edge caching (<25ms), and live agent analytics out of the box.
 
 ---
 
-## Why Use the Hosted Cloud on [agent404.dev](https://www.agent404.dev)?
+## Why Use the Hosted Cloud on [agent404.bharath.sh](https://agent404.bharath.sh)?
 
 While the core engine is open source, running 404 recovery in production requires continuous sitemap parsing, vector embedding pipelines, edge latency optimization, and agent telemetry.
 
-| Feature | Hosted Cloud (`agent404.dev`) | Self-Hosted Instance |
+| Feature | Hosted Cloud (`agent404.bharath.sh`) | Self-Hosted Instance |
 |---|---|---|
 | **Setup Time** | **&lt; 60 seconds** (copy 3 lines of middleware) | 45+ minutes (DB, Auth0, cron, keys) |
 | **Sitemap Crawling** | **Daily sync &amp; edge index** | Manual cron triggers and SAX parser setup |
@@ -44,7 +44,7 @@ AI coding agents and search indexers (Cursor, Claude Code, ChatGPT, Perplexity) 
 
 ### 1. Get your free public key
 
-Register your domain at **[agent404.dev](https://www.agent404.dev)** to generate your read-only public key (`pk_...`).
+Register your domain at **[agent404.bharath.sh](https://agent404.bharath.sh)** to generate your read-only public key (`pk_...`).
 
 ### 2. Add 3 lines of middleware
 
@@ -59,7 +59,7 @@ npm install @agent404/next
 import { agent404 } from "@agent404/next";
 
 export const middleware = agent404({
-  apiKey: process.env.AGENT404_PUBLIC_KEY!, // pk_... from agent404.dev
+  apiKey: process.env.AGENT404_PUBLIC_KEY!, // pk_... from agent404.bharath.sh
 });
 
 export const config = {
@@ -78,7 +78,7 @@ npm install @agent404/cloudflare
 import { agent404Worker } from "@agent404/cloudflare";
 
 export default agent404Worker({
-  apiKey: "pk_your_public_key", // pk_... from agent404.dev
+  apiKey: "pk_your_public_key", // pk_... from agent404.bharath.sh
   origin: "https://docs.example.com",
 });
 ```
@@ -95,7 +95,7 @@ import { recoverExpress404 } from "@agent404/express";
 
 app.use(async (req, res) => {
   const recovered = await recoverExpress404(req, "<h1>Not Found</h1>", {
-    apiKey: process.env.AGENT404_PUBLIC_KEY, // pk_... from agent404.dev
+    apiKey: process.env.AGENT404_PUBLIC_KEY, // pk_... from agent404.bharath.sh
   });
   res.status(404);
   recovered.headers.forEach((v, k) => res.setHeader(k, v));
@@ -113,7 +113,7 @@ For human visitors and headless browser agents (e.g. Browser-Use, Playwright, Mu
 
 ```html
 <script
-  src="https://www.agent404.dev/agent-404.min.js"
+  src="https://agent404.bharath.sh/agent-404.min.js"
   data-site-id="your-site-id"
   data-public-key="pk_your_public_key"
   defer
@@ -170,12 +170,12 @@ Every incoming dead URL is scored against your indexed sitemap using four weight
 
 ## API Reference
 
-The [agent404.dev](https://www.agent404.dev) API can also be queried directly from custom gateways, proxies, or CLI tooling.
+The [agent404.bharath.sh](https://agent404.bharath.sh) API can also be queried directly from custom gateways, proxies, or CLI tooling.
 
 ### 1. Register a Domain
 
 ```bash
-curl -X POST https://www.agent404.dev/api/sites \
+curl -X POST https://agent404.bharath.sh/api/sites \
   -H "Content-Type: application/json" \
   -d '{"domain": "docs.yourcompany.com"}'
 ```
@@ -190,7 +190,7 @@ Prove domain ownership via DNS TXT or `.well-known` before suggestions go live:
 # DNS TXT: _agent404.docs.yourcompany.com = <verificationToken>
 # OR https://docs.yourcompany.com/.well-known/agent-404.txt
 
-curl -X POST https://www.agent404.dev/api/sites/<id>/verify
+curl -X POST https://agent404.bharath.sh/api/sites/<id>/verify
 ```
 
 Once verified, agent-404 automatically crawls and indexes `https://docs.yourcompany.com/sitemap.xml` and keeps embeddings refreshed.
@@ -198,7 +198,7 @@ Once verified, agent-404 automatically crawls and indexes `https://docs.yourcomp
 ### 3. Query Suggestions
 
 ```bash
-curl -X POST https://www.agent404.dev/api/suggest \
+curl -X POST https://agent404.bharath.sh/api/suggest \
   -H "Content-Type: application/json" \
   -H "x-api-key: pk_your_public_key" \
   -d '{"url": "https://docs.yourcompany.com/v1/old-endpoint"}'
@@ -245,13 +245,13 @@ Scan your documentation for 404 risks and check AI agent readiness from your ter
 npx agent-404 audit docs.yourcompany.com
 ```
 
-Or view a live interactive report at **[agent404.dev/demo](https://www.agent404.dev/demo)**.
+Or view a live interactive report at **[agent404.bharath.sh/demo](https://agent404.bharath.sh/demo)**.
 
 ---
 
 ## Advanced: Self-Hosting & Enterprise Isolation
 
-The core engine of agent-404 is open source under the MIT license. While 99% of teams use the zero-maintenance hosted service on [agent404.dev](https://www.agent404.dev), you can self-host the backend in air-gapped VPCs or compliance-restricted environments.
+The core engine of agent-404 is open source under the MIT license. While 99% of teams use the zero-maintenance hosted service on [agent404.bharath.sh](https://agent404.bharath.sh), you can self-host the backend in air-gapped VPCs or compliance-restricted environments.
 
 ### Required Environment Variables
 
@@ -263,7 +263,7 @@ The core engine of agent-404 is open source under the MIT license. While 99% of 
 | `AUTH0_CLIENT_ID` | **Yes** | Auth0 Regular Web App Client ID |
 | `AUTH0_CLIENT_SECRET` | **Yes** | Auth0 Regular Web App Client Secret |
 | `AUTH0_SESSION_ENCRYPTION_KEY` | **Yes** | 32+ character cookie encryption secret |
-| `BASE_URL` | **Yes** | Canonical app origin (e.g. `https://your-agent404.internal`) |
+| `APP_BASE_URL` / `BASE_URL` | For self-hosting | Public app origin (e.g. `https://your-agent404.internal`). `APP_BASE_URL` takes precedence; if neither is set, defaults to `https://agent404.bharath.sh`. |
 | `EMBEDDING_API_KEY` | Optional | OpenRouter / OpenAI API key for semantic vector embeddings |
 | `EMBEDDING_API_URL` | Optional | Custom OpenAI-compatible embeddings endpoint |
 | `EMBEDDING_MODEL` | Optional | Custom embedding model (default: `text-embedding-3-small`) |

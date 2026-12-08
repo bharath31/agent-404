@@ -171,7 +171,7 @@ var DEMO_MAX_URLS = 500;
 var DEMO_MAX_BODY_BYTES = 2 * 1024 * 1024;
 var DEMO_MAX_DEPTH = 3;
 var DEMO_MAX_CHILDREN = 8;
-var DEMO_USER_AGENT = "Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent-404.vercel.app)";
+var DEMO_USER_AGENT = "Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent404.bharath.sh)";
 var SITEMAP_PATHS = [
   "/sitemap.xml",
   "/sitemap_index.xml",
@@ -1034,7 +1034,7 @@ function keywordOverlap(a, b) {
 }
 
 // src/config.ts
-var CANONICAL_ORIGIN = "https://www.agent404.dev";
+var CANONICAL_ORIGIN = "https://agent404.bharath.sh";
 var CANONICAL_SCRIPT_URL = `${CANONICAL_ORIGIN}/agent-404.min.js`;
 function getEnvValue(key, env) {
   const fromEnv = env?.[key];
@@ -1616,7 +1616,7 @@ function printCliAuditReport(result, noColor = false) {
   console.log(`  ${c.bold("Next.js:", noColor)}   ${c.cyan("npm i @agent404/next", noColor)}`);
   console.log(`  ${c.bold("Express:", noColor)}   ${c.cyan("npm i @agent404/express", noColor)}`);
   console.log(`  ${c.bold("Workers:", noColor)}   ${c.cyan("npm i @agent404/cloudflare", noColor)}`);
-  console.log(`  ${c.bold("Snippet:", noColor)}   ${c.cyan(`<script src="https://agent404.dev/agent-404.min.js" data-site-id="${result.domain}" defer></script>`, noColor)}
+  console.log(`  ${c.bold("Snippet:", noColor)}   ${c.cyan(`<script src="${CANONICAL_SCRIPT_URL}" data-site-id="${result.domain}" defer></script>`, noColor)}
 `);
 }
 

@@ -4,7 +4,7 @@
  * `src/config.ts`. This file cannot import that module: it is bundled for the
  * browser and must stay free of server/Node imports.
  */
-export const DEFAULT_API_BASE = "https://www.agent404.dev";
+export const DEFAULT_API_BASE = "https://agent404.bharath.sh";
 
 declare const __AGENT404_API_BASE__: string | undefined;
 

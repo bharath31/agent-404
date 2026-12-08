@@ -8,7 +8,7 @@ const DEMO_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB cap per response
 const DEMO_MAX_DEPTH = 3;
 const DEMO_MAX_CHILDREN = 8;
 const DEMO_USER_AGENT =
-	"Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent-404.vercel.app)";
+	"Mozilla/5.0 (compatible; agent-404-bot/1.0; +https://agent404.bharath.sh)";
 
 // Common sitemap paths to try (in order)
 const SITEMAP_PATHS = [

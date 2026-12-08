@@ -67,13 +67,13 @@ app.use(async (req, res) => {
  * Tailored with the site's domain, siteId, and publicKey (never secret key).
  */
 function rawAgentPrompt(site: Pick<DashboardSiteData, "id" | "publicKey" | "domain">): string {
-	return `You are an AI coding assistant. Install and configure agent-404 (https://www.agent404.dev) in this project so that all dead links and 404 responses automatically self-heal and return semantic Link headers + JSON-LD for AI assistants (Claude, GPT, Perplexity) and human users.
+	return `You are an AI coding assistant. Install and configure agent-404 (https://agent404.bharath.sh) in this project so that all dead links and 404 responses automatically self-heal and return semantic Link headers + JSON-LD for AI assistants (Claude, GPT, Perplexity) and human users.
 
 ### Project Credentials
 - **Domain:** ${site.domain}
 - **Site ID:** ${site.id}
 - **Public Key:** ${site.publicKey}
-- **Canonical API Base:** https://www.agent404.dev
+- **Canonical API Base:** https://agent404.bharath.sh
 
 ### Instructions
 1. Inspect the codebase to detect the project framework (Next.js, Cloudflare Workers, Express, or Static HTML).
@@ -133,8 +133,8 @@ function rawAgentPrompt(site: Pick<DashboardSiteData, "id" | "publicKey" | "doma
    \`\`\`
 5. Verify the installation:
    - Run \`curl -sI https://${site.domain}/some-dead-path -A "ClaudeBot/1.0"\` and confirm the 404 response includes a \`Link:\` header and schema.org JSON-LD in the body.
-   - Or re-run the **Live 404 check** on the dashboard at https://www.agent404.dev/dashboard.
-   - Always use \`https://www.agent404.dev\` (not the apex) as the API base to avoid CORS preflight failures.`;
+   - Or re-run the **Live 404 check** on the dashboard at https://agent404.bharath.sh/dashboard.
+   - Use \`https://agent404.bharath.sh\` for the hosted service or your direct API origin if self-hosting. Redirects can break CORS preflight.`;
 }
 
 function agentOnboardButtonHtml(site: Pick<DashboardSiteData, "id" | "publicKey" | "domain">): string {
@@ -190,7 +190,7 @@ const REMEDIATION_TIPS: Record<RemediationStateId, string[]> = {
 		"Confirm the adapter/middleware is actually deployed to production — not just committed. Redeploy and re-run the check.",
 		"Confirm no CDN, edge, or reverse-proxy rule (Vercel rewrites, Cloudflare Page Rules, nginx) serves the 404 before your app's middleware runs.",
 		"Confirm the middleware's matcher/config isn't excluding the path you tested — a too-narrow `matcher` regex is the most common cause.",
-		"Confirm the snippet/adapter targets https://www.agent404.dev, not the apex domain — the apex redirect breaks CORS preflight.",
+		"Confirm the snippet/adapter targets the direct API origin (https://agent404.bharath.sh for the hosted service). Redirects can break CORS preflight.",
 	],
 	soft_404: [
 		"Your router/framework must return a real HTTP 404 status for unmatched routes — agent-404 can't intercept a 200.",
@@ -218,7 +218,7 @@ function rawFixPrompt(site: DashboardSiteData, stateId: RemediationStateId): str
 		install_broken: `1. Check whether the agent-404 adapter/middleware is actually present in the deployed build (not just in the repo) — confirm the latest deploy includes it, and redeploy if not.
 2. Check for any CDN, edge network, or reverse-proxy rule (Vercel rewrites/redirects, Cloudflare Page Rules, nginx \`try_files\`, etc.) that could be serving the 404 response before the app's own middleware runs.
 3. Inspect the middleware's route matcher/config (e.g. Next.js \`config.matcher\`) and confirm it isn't excluding the path that was probed above.
-4. Confirm the adapter is configured with API base \`https://www.agent404.dev\` (not the apex \`agent404.dev\`) — the apex redirect breaks the CORS preflight the client script depends on.`,
+4. Confirm the adapter is configured with the direct API origin (\`https://agent404.bharath.sh\` for the hosted service). Redirects can break CORS preflight.`,
 		soft_404: `1. Find the route/handler that serves the path probed above and check what HTTP status it returns — it is very likely 200 when it should be 404.
 2. If this is a framework with file-based routing, confirm a proper not-found/catch-all route exists and explicitly sets the response status to 404 (many frameworks default to 200).
 3. If this is a static/SPA deployment, check the hosting config (e.g. Vercel \`rewrites\`, Netlify \`_redirects\`, S3/CloudFront) for a "serve index.html for all paths" rule — that's the most common cause, and it needs to be replaced with a real not-found route.
@@ -229,13 +229,13 @@ function rawFixPrompt(site: DashboardSiteData, stateId: RemediationStateId): str
 4. Check your hosting provider's status page in case of a broader outage.`,
 	};
 
-	return `You are an AI coding assistant. agent-404 (https://www.agent404.dev) is already installed on this project for ${site.domain}, but the dashboard's live check flagged a problem. Diagnose and fix it — this is NOT a from-scratch install, the integration already exists somewhere in this codebase.
+	return `You are an AI coding assistant. agent-404 (https://agent404.bharath.sh) is already installed on this project for ${site.domain}, but the dashboard's live check flagged a problem. Diagnose and fix it — this is NOT a from-scratch install, the integration already exists somewhere in this codebase.
 
 ### Project Credentials
 - **Domain:** ${site.domain}
 - **Site ID:** ${site.id}
 - **Public Key:** ${site.publicKey}
-- **Canonical API Base:** https://www.agent404.dev
+- **Canonical API Base:** https://agent404.bharath.sh
 
 ### Observed evidence (last live check)
 \`\`\`
@@ -250,7 +250,7 @@ ${diagnosticSteps[stateId]}
 
 ### Verify the fix
 1. Run \`curl -sI https://${site.domain}/some-dead-path -A "ClaudeBot/1.0"\` and confirm the response now includes a \`Link:\` header and schema.org JSON-LD in the body (for install_broken/soft_404) or simply succeeds (for probe_failed).
-2. Re-run the **Live 404 check** on the dashboard at https://www.agent404.dev/dashboard to confirm the state updates.`;
+2. Re-run the **Live 404 check** on the dashboard at https://agent404.bharath.sh/dashboard to confirm the state updates.`;
 }
 
 function renderRemediationPanel(site: DashboardSiteData): string {
@@ -415,7 +415,7 @@ function renderLiveCheckPanel(site: DashboardSiteData): string {
         <div class="live-check-verdict-label tone-${tone}">${escapeHtml(label)}</div>
         <p class="live-check-verdict-text">${escapeHtml(text)}</p>
         ${meta ? `<div class="live-check-meta">${escapeHtml(meta)}</div>` : ""}
-        <p class="live-check-note">Browser-only script-tag installs won't appear here — crawlers don't execute JavaScript. The HTTP-layer middleware is what reaches them. If the check fails, also confirm the snippet points at <code>https://www.agent404.dev</code> (the apex redirect breaks CORS preflight).</p>
+        <p class="live-check-note">Browser-only script-tag installs won't appear here — crawlers don't execute JavaScript. The HTTP-layer middleware is what reaches them. If the check fails, also confirm the snippet points at the direct API origin (<code>https://agent404.bharath.sh</code> for the hosted service).</p>
       </div>
     </div>
   </div>`;

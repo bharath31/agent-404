@@ -6,6 +6,7 @@ import {
 	type HallucinationAuditSummary,
 } from "../engine/hallucination-predictor";
 import { normalizeDomain } from "../api/domain";
+import { CANONICAL_SCRIPT_URL } from "../config";
 import { isBlockedInternalHost } from "../lib/ssrf-guard";
 import type { AnalysisReport } from "../types";
 import {
@@ -209,5 +210,5 @@ export function printCliAuditReport(result: CliAuditResult, noColor = false): vo
 	console.log(`  ${c.bold("Next.js:", noColor)}   ${c.cyan("npm i @agent404/next", noColor)}`);
 	console.log(`  ${c.bold("Express:", noColor)}   ${c.cyan("npm i @agent404/express", noColor)}`);
 	console.log(`  ${c.bold("Workers:", noColor)}   ${c.cyan("npm i @agent404/cloudflare", noColor)}`);
-	console.log(`  ${c.bold("Snippet:", noColor)}   ${c.cyan(`<script src="https://agent404.dev/agent-404.min.js" data-site-id="${result.domain}" defer></script>`, noColor)}\n`);
+	console.log(`  ${c.bold("Snippet:", noColor)}   ${c.cyan(`<script src="${CANONICAL_SCRIPT_URL}" data-site-id="${result.domain}" defer></script>`, noColor)}\n`);
 }

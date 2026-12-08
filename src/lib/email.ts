@@ -65,7 +65,7 @@ export function otpEmailHtml(code: string): string {
   </td></tr>
   <tr><td style="padding:22px 40px 40px 40px;">
     <p style="margin:0;font-size:13px;line-height:1.55;color:#71717a;">If you didn&rsquo;t request this code, you can safely ignore this email &mdash; your account stays secure.</p>
-    <p style="margin:16px 0 0 0;font-size:12px;color:#a1a1aa;font-family:'SF Mono',Menlo,Consolas,monospace;">agent404.dev &middot; sent by agent-404</p>
+    <p style="margin:16px 0 0 0;font-size:12px;color:#a1a1aa;font-family:'SF Mono',Menlo,Consolas,monospace;">agent404.bharath.sh &middot; sent by agent-404</p>
   </td></tr>
 </table>
 </td></tr>
@@ -85,7 +85,7 @@ This code expires in 5 minutes.
 
 If you didn't request this code, you can safely ignore this email — your account stays secure.
 
-— agent-404 (agent404.dev)`;
+— agent-404 (agent404.bharath.sh)`;
 }
 
 /** Send the one-time code email via Resend. Throws OtpFlowError on failure. */

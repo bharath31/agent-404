@@ -22,7 +22,7 @@ export default {
 
 		// Fetch Agent 404 suggestions
 		try {
-			const apiBase = (env.AGENT404_API_BASE || "https://www.agent404.dev").replace(/\/+$/, "");
+			const apiBase = (env.AGENT404_API_BASE || "https://agent404.bharath.sh").replace(/\/+$/, "");
 			const suggestResp = await fetch(`${apiBase}/api/suggest`, {
 				method: "POST",
 				headers: {

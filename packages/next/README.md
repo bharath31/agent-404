@@ -1,11 +1,11 @@
 # @agent404/next
 
-Next.js middleware that intercepts 404s at the edge and injects [agent-404](https://www.agent404.dev) recovery suggestions (`Link: rel="alternate"` headers, `schema.org` JSON-LD, and rendered HTML suggestions) so AI coding agents (Claude Code, Cursor, Copilot) and search crawlers recover in one hop instead of hallucinating.
+Next.js middleware that intercepts 404s at the edge and injects [agent-404](https://agent404.bharath.sh) recovery suggestions (`Link: rel="alternate"` headers, `schema.org` JSON-LD, and rendered HTML suggestions) so AI coding agents (Claude Code, Cursor, Copilot) and search crawlers recover in one hop instead of hallucinating.
 
 ## Quickstart
 
 ### 1. Get your free public key
-Claim your documentation domain at **[agent404.dev](https://www.agent404.dev)**. The hosted service automatically crawls your sitemap, builds vector embeddings, and provides real-time bot analytics with zero infrastructure to manage.
+Claim your documentation domain at **[agent404.bharath.sh](https://agent404.bharath.sh)**. The hosted service automatically crawls your sitemap, builds vector embeddings, and provides real-time bot analytics with zero infrastructure to manage.
 
 ### 2. Install
 
@@ -20,7 +20,7 @@ npm install @agent404/next
 import { agent404 } from "@agent404/next";
 
 export const middleware = agent404({
-  apiKey: process.env.AGENT404_PUBLIC_KEY!, // pk_... from agent404.dev
+  apiKey: process.env.AGENT404_PUBLIC_KEY!, // pk_... from agent404.bharath.sh
 });
 
 export const config = {

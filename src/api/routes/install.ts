@@ -25,7 +25,7 @@ install.get("/status", async (c) => {
 	let warning: string | null = null;
 	if (!installVerified) {
 		warning = domainVerified
-			? "No beacons received. The script is not reaching /api/register. Use https://www.agent404.dev (apex redirects break CORS preflight) and check the browser console for [agent-404] warnings."
+			? "No beacons received. The script is not reaching /api/register. Use https://agent404.bharath.sh for the hosted service or your direct API origin if self-hosting. Redirects can break CORS preflight. Check the browser console for [agent-404] warnings."
 			: "Domain ownership is not verified yet. Indexing and crawling are paused until you verify — add the DNS TXT record (or well-known file) and confirm in the dashboard. This is not a script/CORS issue.";
 	}
 

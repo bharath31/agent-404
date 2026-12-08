@@ -1,7 +1,7 @@
 /**
  * E2E Integration Tests
  *
- * These tests run against the live agent404.dev API to verify the full
+ * These tests run against the live agent404.bharath.sh API to verify the full
  * registration → beacon → suggest flow works end-to-end.
  *
  * Run with: npx vitest run test/e2e.test.ts
@@ -12,7 +12,7 @@
  */
 import { describe, it, expect, beforeAll } from "vitest";
 
-const API_BASE = process.env.API_BASE || "https://www.agent404.dev";
+const API_BASE = process.env.API_BASE || "https://agent404.bharath.sh";
 const TEST_DOMAIN = `e2e-test-${Date.now()}.example.com`;
 
 // Pages that simulate a real documentation site

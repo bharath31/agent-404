@@ -13,7 +13,7 @@ metadata:
 
 # Agent 404 Integration & Verification Guide
 
-Agent 404 (https://www.agent404.dev) provides HTTP-layer semantic 404 recovery for web applications. When an AI agent (Cursor, Claude Code, ChatGPT, Perplexity) or human user hits a broken, moved, or outdated URL, agent-404 resolves the path against indexed sitemap embeddings and returns RFC 8288 `Link: <target>; rel="alternate"` headers alongside structured JSON-LD recovery payloads.
+Agent 404 (https://agent404.bharath.sh) provides HTTP-layer semantic 404 recovery for web applications. When an AI agent (Cursor, Claude Code, ChatGPT, Perplexity) or human user hits a broken, moved, or outdated URL, agent-404 resolves the path against indexed sitemap embeddings and returns RFC 8288 `Link: <target>; rel="alternate"` headers alongside structured JSON-LD recovery payloads.
 
 ---
 
@@ -24,7 +24,7 @@ Every indexed site requires two identifiers:
 - **Public Key (`publicKey`):** Safe public read/beacon key (starts with `pk_`). Safe to commit or expose in client headers.
 
 > Adapter configs take only `apiKey` (the `pk_` key value). `siteId` is used by the dashboard, the HTML script tag (`data-site-id`), and the verification flow — it is **not** a key in any adapter's config object.
-- **Canonical API Base:** Always `https://www.agent404.dev` (never apex `agent404.dev` to avoid 308 redirects breaking CORS preflight).
+- **Canonical API Base:** Use `https://agent404.bharath.sh` for the hosted service. Use your own API origin if self-hosting.
 
 ```env
 # .env or .env.local
@@ -197,7 +197,7 @@ For static sites, documentation portals (Docusaurus, VitePress, Hugo, Astro, MkD
 
 ```html
 <script
-  src="https://www.agent404.dev/agent404.js"
+  src="https://agent404.bharath.sh/agent-404.min.js"
   data-site-id="YOUR_SITE_ID"
   data-public-key="pk_YOUR_PUBLIC_KEY"
   defer
@@ -222,7 +222,7 @@ curl -I http://localhost:3000/docs/v1/deprecated-auth
 
 ### 2. Check Site Indexing & Beacon Status
 ```bash
-curl "https://www.agent404.dev/api/install/status?domain=yourdomain.com&apiKey=pk_YOUR_PUBLIC_KEY"
+curl "https://agent404.bharath.sh/api/install/status?domain=yourdomain.com&apiKey=pk_YOUR_PUBLIC_KEY"
 ```
 
 ### 3. Run the CLI Audit
@@ -236,7 +236,7 @@ npx agent-404 audit yourdomain.com
 
 | Issue | Cause | Fix |
 |---|---|---|
-| **CORS Preflight Failure** | Requesting apex `https://agent404.dev` which triggers 308 redirect | Use canonical `https://www.agent404.dev` |
+| **CORS Preflight Failure** | The API base redirects the preflight | Use `https://agent404.bharath.sh` for the hosted service or the direct API origin for a self-hosted instance |
 | **Awaiting Beacons Warning** | Zero page views or index beacons received yet | Open a live page in browser or run curl with the script tag |
 | **High Latency on Static Files** | Matcher not excluding `_next/static`, images, fonts | Update middleware `matcher` regex to filter out static extensions |
 | **Recursive Fetch Loop (Next.js)** | Edge Middleware re-runs on `fetch()` to the same host, so a probe self-fetch is intercepted again | Built-in adapter sends the `x-agent-404: probe` header, which middleware passes through without recovering — loops are broken by the header, no action needed |

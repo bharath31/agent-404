@@ -40,7 +40,7 @@ app.use(agent404Express({
 		label: "Script tag",
 		file: "index.html",
 		code: `<script
-  src="https://www.agent404.dev/agent-404.min.js"
+  src="https://agent404.bharath.sh/agent-404.min.js"
   data-site-id="YOUR_SITE_ID"
   data-public-key="pk_..."
   defer
