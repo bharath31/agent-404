@@ -5,9 +5,9 @@ import styles from "./dashboard.module.css";
 
 export type Tone = "live" | "warning" | "unverified" | "neutral" | "danger";
 
-export function PageIntro({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: string; actions?: ReactNode }) {
+export function PageIntro({ title, description, actions }: { eyebrow?: string; title: string; description?: string; actions?: ReactNode }) {
 	return <header className={styles.pageIntro}>
-		<div>{eyebrow ? <p className={styles.eyebrow}>{eyebrow}</p> : null}<h1>{title}</h1>{description ? <p>{description}</p> : null}</div>
+		<div><h1>{title}</h1>{description ? <p>{description}</p> : null}</div>
 		{actions ? <div className={styles.pageActions}>{actions}</div> : null}
 	</header>;
 }

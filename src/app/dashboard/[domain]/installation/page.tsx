@@ -60,7 +60,7 @@ export default async function InstallationPage({ params }: Props) {
 
 function Remediation({ state, domain, apiBase }: { state: "install_broken" | "soft_404" | "probe_failed"; domain: string; apiBase: string }) {
 	const content = state === "install_broken" ? { title: "The HTTP adapter is not intercepting 404s", text: `Confirm the adapter runs after your application resolves a missing route, uses the public key, and targets the direct API origin (${apiBase}) without redirects.` } : state === "soft_404" ? { title: "Missing routes return a successful status", text: "Configure your framework to return HTTP 404 before the adapter runs. A branded not-found body with HTTP 200 is still a soft 404 to crawlers." } : { title: "The site could not be reached", text: "Check DNS, TLS, deployment health, and edge access rules for ClaudeBot-shaped requests, then run the live check again." };
-	return <aside className={styles.remediation}><WarningIcon size={19}/><div><p className={styles.eyebrow}>Diagnosis for {domain}</p><h2>{content.title}</h2><p>{content.text}</p></div></aside>;
+	return <aside className={styles.remediation}><WarningIcon size={19}/><div><h2>{content.title}</h2><p>{content.text}</p></div></aside>;
 }
 
 function agentPrompt(site: { id: string; domain: string; publicKey: string }, apiBase: string): string {
