@@ -8,7 +8,7 @@
 	"d1_databases": [
 		{
 			"binding": "APP_DB",
-			"database_name": "agent-404",
+			"database_name": "agent-404-production",
 			"migrations_dir": "migrations/d1"
 		}
 	],
