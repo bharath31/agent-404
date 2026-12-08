@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { PostgresStorage } from "../../storage/postgres";
-import { crawlSitemap } from "../../engine/sitemap";
+import { crawlSitemapResult } from "../../engine/sitemap";
 import { pruneStalePages } from "../../engine/indexer";
 import { buildEmbeddingText, generateBatchEmbeddings } from "../../engine/embeddings";
 import { invalidateSuggestCache } from "../../engine/suggest-cache";
@@ -72,7 +72,9 @@ cron.get("/", async (c) => {
 		}
 		const siteId = row.id as string;
 		const domain = row.domain as string;
-		const crawled = await crawlSitemap(domain, siteId, storage);
+		const crawl = await crawlSitemapResult(domain, siteId, storage);
+		if (crawl.status !== "success") continue;
+		const crawled = crawl.count;
 		const pruned = await pruneStalePages(storage, siteId, 30);
 
 		// Backfill embeddings for pages missing them (bounded + batched writes)

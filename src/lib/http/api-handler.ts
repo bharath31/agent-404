@@ -9,7 +9,7 @@ import { registerPage, pruneStalePages } from "../../engine/indexer";
 import { findSuggestions } from "../../engine/matcher";
 import { scoreCleanStatus, scoreJsonLd, scoreLinkHeaders, READINESS_WEIGHTS } from "../../engine/readiness-score";
 import { getCachedSuggest, invalidateSuggestCache, setCachedSuggest } from "../../engine/suggest-cache";
-import { crawlSitemap } from "../../engine/sitemap";
+import { crawlSitemap, crawlSitemapResult } from "../../engine/sitemap";
 import { normalizeDeadUrl, pathHint } from "../../engine/url-normalize";
 import { proveDomainOwnership, verificationTxtName, wellKnownUrl } from "../../engine/domain-verify";
 import { isDisposableSmokeDomain } from "../disposable-smoke-domain";
@@ -157,7 +157,8 @@ async function handleSites(request: Request, segments: string[], storage: Storag
 			const queued = await storage.requestSiteReindex(site.id, owner.ownerSub);
 			if (!queued) return attachRolledCookie(json(request, { error: "Site not found" }, 404, limit.headers), owner);
 			schedule(async () => {
-				await crawlSitemap(queued.domain, queued.id, storage, site);
+				const result = await crawlSitemapResult(queued.domain, queued.id, storage, site);
+				if (result.status !== "success") return;
 				if (storage.completeSiteReindexIfCurrent) await storage.completeSiteReindexIfCurrent(site);
 				else await storage.completeSiteReindex(queued.id);
 			});
@@ -630,7 +631,9 @@ async function handleCron(request: Request, storage: PostgresStorage): Promise<R
 		if (Date.now() - started > budgetMs) { stoppedForBudget = true; break; }
 		const siteId = row.id as string;
 		const domain = row.domain as string;
-		const crawled = await crawlSitemap(domain, siteId, storage);
+		const crawl = await crawlSitemapResult(domain, siteId, storage);
+		if (crawl.status !== "success") continue;
+		const crawled = crawl.count;
 		const pruned = await pruneStalePages(storage, siteId, 30);
 		let backfilled = 0;
 		const { rows: nullPages } = await sql.query(

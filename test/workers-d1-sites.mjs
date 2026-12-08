@@ -199,8 +199,12 @@ export async function testD1Sites({ config, state }) {
 			release();
 			await crawl;
 			assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", delayed.id), 0);
+			await storage.requestSiteReindex(delayed.id, "auth0|B");
 			await storage.completeSiteReindexIfCurrent(oldGeneration);
 			assert.equal((await storage.getSite(delayed.id)).ownerSub, "auth0|B");
+			const checkpoint = await db.prepare("SELECT reindex_requested_at, last_cron_at FROM sites WHERE id = ?").bind(delayed.id).first();
+			assert.notEqual(checkpoint.reindex_requested_at, null);
+			assert.equal(checkpoint.last_cron_at, null);
 		} finally { release(); globalThis.fetch = originalFetch; }
 
 		// A failed batch rolls back its page deletion.

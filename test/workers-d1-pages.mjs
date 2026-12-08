@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { D1Storage } from "../src/storage/d1-sites.ts";
-import { crawlSitemap } from "../src/engine/sitemap.ts";
+import { crawlSitemap, crawlSitemapResult } from "../src/engine/sitemap.ts";
 import { handleApiRequest } from "../src/lib/http/api-handler.ts";
 
 const NOW = Date.now();
@@ -143,6 +143,20 @@ export async function testD1Pages({ config, state }) {
 				"https://pages.example/guides/pricing",
 			],
 		);
+
+		// Complete/empty and incomplete outcomes against the real D1 adapter.
+		const before = await storage.getPages(site.id);
+		globalThis.fetch = async () => new Response("<urlset/>");
+		assert.deepEqual(await crawlSitemapResult(site.domain, site.id, storage), { status: "success", count: 0 });
+		let calls = 0;
+		globalThis.fetch = async () => {
+			calls++;
+			if (calls === 1) return new Response(`<sitemapindex><sitemap><loc>https://pages.example/a</loc></sitemap><sitemap><loc>https://pages.example/b</loc></sitemap></sitemapindex>`);
+			if (calls === 2) return new Response(`<urlset><url><loc>https://pages.example/new</loc></url></urlset>`);
+			throw new Error("offline");
+		};
+		assert.equal((await crawlSitemapResult(site.domain, site.id, storage)).status, "failed");
+		assert.deepEqual(await storage.getPages(site.id), before);
 
 		// --- end-to-end suggest: lexical recovery with Link + JSON-LD, zero embeddings -----
 		const suggestRequest = (url) =>
