@@ -231,49 +231,63 @@ export class D1Storage implements StorageAdapter {
 		if (!result.success) throw new Error("D1 site verify failed");
 	}
 
+	async markVerifiedIfCurrent(site: SiteRecord): Promise<SiteRecord | null> {
+		const row = await this.db.prepare(`
+			UPDATE sites SET verified_at = ${NOW_MS}, reclaim_token = NULL, reclaim_requested_at = NULL
+			WHERE id = ? AND owner_sub IS ? AND verification_token = ? AND verified_at IS NULL
+				AND reclaim_token IS ? AND reclaim_requested_at IS ?
+			RETURNING *
+		`).bind(site.id, site.ownerSub, site.verificationToken, site.reclaimToken,
+			site.reclaimRequestedAt ? Date.parse(site.reclaimRequestedAt) : null).first<SiteRow>();
+		return row ? this.mapSiteRow(row) : null;
+	}
+
 	async rotateReclaimToken(id: string): Promise<string> {
-		const existing = await this.db.prepare(`
-			SELECT reclaim_token FROM sites WHERE id = ?
-		`).bind(id).first<{ reclaim_token: string | null }>();
-		const current = existing?.reclaim_token ?? "";
-		if (current) return current;
 		const token = `rc_${crypto.randomUUID().replace(/-/g, "")}`;
-		const result = await this.db.prepare(`
-			UPDATE sites SET reclaim_token = ?, reclaim_requested_at = ${NOW_MS} WHERE id = ?
-		`).bind(token, id).run();
-		if (!result.success) throw new Error("D1 reclaim token rotation failed");
-		return token;
+		const row = await this.db.prepare(`
+			UPDATE sites SET reclaim_token = COALESCE(reclaim_token, ?),
+				reclaim_requested_at = CASE WHEN reclaim_token IS NULL THEN ${NOW_MS} ELSE reclaim_requested_at END
+			WHERE id = ? RETURNING reclaim_token
+		`).bind(token, id).first<{ reclaim_token: string }>();
+		if (!row) throw new Error("D1 reclaim token rotation failed");
+		return row.reclaim_token;
 	}
 
 	async reclaimSite(id: string, ownerSub: string): Promise<SiteRecord> {
+		const site = await this.getSite(id);
+		if (!site) throw new Error("D1 reclaim site not found");
+		const updated = await this.reclaimSiteIfCurrent(site, ownerSub);
+		if (!updated) throw new Error("D1 reclaim snapshot stale");
+		return updated;
+	}
+
+	async reclaimSiteIfCurrent(site: SiteRecord, ownerSub: string): Promise<SiteRecord | null> {
+		if (!site.reclaimToken) return null;
 		const apiKey = `key_${crypto.randomUUID().replace(/-/g, "")}`;
 		const publicKey = `pk_${crypto.randomUUID().replace(/-/g, "")}`;
 		const verificationToken = `vf_${crypto.randomUUID().replace(/-/g, "")}`;
-		// Drop the previous holder's index and rotate the credential+owner in one
-		// guarded batch; a failed batch must not delete pages.
-		const [pagesDeleted, updated] = await this.db.batch<SiteRow>([
-			this.db.prepare(`DELETE FROM pages WHERE site_id = ?`).bind(id),
+		// Batch is transactional. The delete is guarded by the newly generated,
+		// unguessable verification token, so a losing update cannot delete pages.
+		const [updated, pagesDeleted] = await this.db.batch<SiteRow>([
 			this.db.prepare(`
-				UPDATE sites
-				SET api_key = ?,
-					public_key = ?,
-					previous_api_key = NULL,
-					previous_api_key_expires_at = NULL,
-					previous_public_key = NULL,
-					previous_public_key_expires_at = NULL,
-					verification_token = ?,
-					reclaim_token = NULL,
-					reclaim_requested_at = NULL,
-					verified_at = ${NOW_MS},
-					owner_sub = ?
-				WHERE id = ?
+				UPDATE sites SET api_key = ?, public_key = ?, previous_api_key = NULL,
+					previous_api_key_expires_at = NULL, previous_public_key = NULL,
+					previous_public_key_expires_at = NULL, verification_token = ?,
+					reclaim_token = NULL, reclaim_requested_at = NULL,
+					verified_at = ${NOW_MS}, owner_sub = ?
+				WHERE id = ? AND owner_sub IS ? AND verification_token = ?
+					AND verified_at IS ? AND reclaim_token = ? AND reclaim_requested_at IS ?
 				RETURNING *
-			`).bind(apiKey, publicKey, verificationToken, ownerSub, id),
+			`).bind(apiKey, publicKey, verificationToken, ownerSub, site.id, site.ownerSub,
+				site.verificationToken, site.verifiedAt ? Date.parse(site.verifiedAt) : null,
+				site.reclaimToken, site.reclaimRequestedAt ? Date.parse(site.reclaimRequestedAt) : null),
+			this.db.prepare(`DELETE FROM pages WHERE site_id = ? AND EXISTS
+				(SELECT 1 FROM sites WHERE id = ? AND verification_token = ?)`)
+				.bind(site.id, site.id, verificationToken),
 		]);
-		if (!pagesDeleted.success || !updated.success) throw new Error("D1 reclaim failed");
+		if (!updated.success || !pagesDeleted.success) throw new Error("D1 reclaim failed");
 		const row = updated.results?.[0];
-		if (!row) throw new Error("D1 reclaim returned no row");
-		return this.mapSiteRow(row);
+		return row ? this.mapSiteRow(row) : null;
 	}
 
 	async rotateSiteKey(
@@ -356,6 +370,13 @@ export class D1Storage implements StorageAdapter {
 		if (!result.success) throw new Error("D1 reindex completion failed");
 	}
 
+	async completeSiteReindexIfCurrent(site: SiteRecord): Promise<void> {
+		const result = await this.db.prepare(`UPDATE sites SET reindex_requested_at = NULL, last_cron_at = ${NOW_MS}
+			WHERE id = ? AND verification_token = ? AND owner_sub IS ? AND verified_at IS ?`)
+			.bind(site.id, site.verificationToken, site.ownerSub, site.verifiedAt ? Date.parse(site.verifiedAt) : null).run();
+		if (!result.success) throw new Error("D1 reindex completion failed");
+	}
+
 	async deleteOwnedSite(
 		siteId: string,
 		ownerSub: string,
@@ -407,6 +428,7 @@ export class D1Storage implements StorageAdapter {
 			contentHash?: string | null;
 		})[],
 		_embeddings?: (number[] | null)[],
+		snapshot?: SiteRecord,
 	): Promise<void> {
 		if (pages.length === 0) return;
 		// One bounded multi-row statement per chunk (byte- and row-capped
@@ -433,14 +455,19 @@ export class D1Storage implements StorageAdapter {
 				(chunk.length >= D1Storage.UPSERT_CHUNK_MAX_ROWS ||
 					chars + itemChars > D1Storage.UPSERT_CHUNK_MAX_CHARS)
 			) {
-				await this.upsertPageChunk(siteId, chunk);
+				await this.upsertPageChunk(siteId, chunk, snapshot);
 				chunk = [];
 				chars = 0;
 			}
 			chunk.push(item);
 			chars += itemChars;
 		}
-		if (chunk.length > 0) await this.upsertPageChunk(siteId, chunk);
+		if (chunk.length > 0) await this.upsertPageChunk(siteId, chunk, snapshot);
+	}
+
+	async upsertCrawlPages(site: SiteRecord, pages: Pick<PageRecord, "url" | "title" | "description" | "headings">[]): Promise<void> {
+		if (!site.verifiedAt) return;
+		await this.upsertPages(site.id, pages, undefined, site);
 	}
 
 	private async upsertPageChunk(
@@ -452,18 +479,22 @@ export class D1Storage implements StorageAdapter {
 			headings: string;
 			content_hash: string | null;
 		}>,
+		snapshot?: SiteRecord,
 	): Promise<void> {
 		const result = await this.db.prepare(`
 			INSERT INTO pages (site_id, url, title, description, headings, content_hash, last_seen)
 			SELECT ?, value->>'url', value->>'title', value->>'description', value->>'headings', value->>'content_hash', ${NOW_MS}
-			FROM json_each(?) WHERE 1
+			FROM json_each(?) WHERE (? IS NULL OR EXISTS (SELECT 1 FROM sites
+				WHERE id = ? AND verification_token = ? AND owner_sub IS ? AND verified_at IS ?))
 			ON CONFLICT (site_id, url) DO UPDATE SET
 				title = EXCLUDED.title,
 				description = EXCLUDED.description,
 				headings = EXCLUDED.headings,
 				content_hash = COALESCE(EXCLUDED.content_hash, pages.content_hash),
 				last_seen = EXCLUDED.last_seen
-		`).bind(siteId, JSON.stringify(items)).run();
+		`).bind(siteId, JSON.stringify(items), snapshot?.verificationToken ?? null, siteId,
+			snapshot?.verificationToken ?? null, snapshot?.ownerSub ?? null,
+			snapshot?.verifiedAt ? Date.parse(snapshot.verifiedAt) : null).run();
 		if (!result.success) throw new Error("D1 pages upsert failed");
 	}
 

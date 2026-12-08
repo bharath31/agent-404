@@ -157,8 +157,9 @@ async function handleSites(request: Request, segments: string[], storage: Storag
 			const queued = await storage.requestSiteReindex(site.id, owner.ownerSub);
 			if (!queued) return attachRolledCookie(json(request, { error: "Site not found" }, 404, limit.headers), owner);
 			schedule(async () => {
-				await crawlSitemap(queued.domain, queued.id, storage);
-				await storage.completeSiteReindex(queued.id);
+				await crawlSitemap(queued.domain, queued.id, storage, site);
+				if (storage.completeSiteReindexIfCurrent) await storage.completeSiteReindexIfCurrent(site);
+				else await storage.completeSiteReindex(queued.id);
 			});
 			response = json(request, { ok: true, siteId: site.id, status: "queued" }, 202, limit.headers);
 		}
@@ -194,10 +195,15 @@ async function handleCreateSite(
 	try {
 		const site = await storage.createSite(domain, ownerSub);
 		if (isDisposableSmokeDomain(domain) && !site.verifiedAt) {
-			await storage.markVerified(site.id);
-			site.verifiedAt = new Date().toISOString();
+			if (storage.markVerifiedIfCurrent) {
+				const verified = await storage.markVerifiedIfCurrent(site);
+				if (verified) Object.assign(site, verified);
+			} else {
+				await storage.markVerified(site.id);
+				site.verifiedAt = new Date().toISOString();
+			}
 		}
-		if (site.verifiedAt) schedule(() => crawlSitemap(domain, site.id, storage));
+		if (site.verifiedAt) schedule(() => crawlSitemap(domain, site.id, storage, site));
 		schedule(() => trackFunnelEvent(storage, "site_registered", domain, { siteId: site.id }));
 		return json(request, publicSite(site, true), 201, headers);
 	} catch (error) {
@@ -224,8 +230,11 @@ async function handleVerify(request: Request, storage: StorageAdapter, owner: Re
 	if (!ok) return json(request, {
 		error: "Ownership not proven", verification: verificationInstructions(site.domain, site.verificationToken),
 	}, 400, headers);
-	await storage.markVerified(site.id);
-	schedule(() => crawlSitemap(site.domain, site.id, storage));
+	const verified = storage.markVerifiedIfCurrent
+		? await storage.markVerifiedIfCurrent(site)
+		: (await storage.markVerified(site.id), site);
+	if (!verified) return json(request, { error: "Site changed; retry verification." }, 409, headers);
+	schedule(() => crawlSitemap(verified.domain, verified.id, storage, verified));
 	return json(request, { ok: true, verified: true, domain: site.domain }, 200, headers);
 }
 
@@ -269,8 +278,11 @@ async function handleReclaimComplete(request: Request, storage: StorageAdapter, 
 	if (!(await proveDomainOwnership(domain, site.reclaimToken))) return json(request, {
 		error: "Ownership not proven", verification: verificationInstructions(domain, site.reclaimToken),
 	}, 400, headers);
-	const updated = await storage.reclaimSite(site.id, owner.ownerSub);
-	schedule(() => crawlSitemap(updated.domain, updated.id, storage));
+	const updated = storage.reclaimSiteIfCurrent
+		? await storage.reclaimSiteIfCurrent(site, owner.ownerSub)
+		: await storage.reclaimSite(site.id, owner.ownerSub);
+	if (!updated) return json(request, { error: "Site changed; retry reclaim." }, 409, headers);
+	schedule(() => crawlSitemap(updated.domain, updated.id, storage, updated));
 	return json(request, { ok: true, id: updated.id, domain: updated.domain, apiKey: updated.apiKey, publicKey: updated.publicKey, verified: true }, 200, headers);
 }
 

@@ -41,6 +41,11 @@ export interface StorageAdapter {
 	/** Owner-scoped lookup used by domain dashboard routes to avoid tenant enumeration. */
 	getOwnedSiteByDomain(domain: string, ownerSub: string): Promise<SiteRecord | null>;
 	markVerified(id: string): Promise<void>;
+	/** Atomic D1 proof transitions; null means the proof snapshot is stale. */
+	markVerifiedIfCurrent?(site: SiteRecord): Promise<SiteRecord | null>;
+	reclaimSiteIfCurrent?(site: SiteRecord, ownerSub: string): Promise<SiteRecord | null>;
+	upsertCrawlPages?(site: SiteRecord, pages: Pick<PageRecord, "url" | "title" | "description" | "headings">[]): Promise<void>;
+	completeSiteReindexIfCurrent?(site: SiteRecord): Promise<void>;
 	rotateReclaimToken(id: string): Promise<string>;
 	reclaimSite(id: string, ownerSub: string): Promise<SiteRecord>;
 	listSitesByOwner(ownerSub: string): Promise<SiteRecord[]>;

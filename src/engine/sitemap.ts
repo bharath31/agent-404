@@ -1,4 +1,4 @@
-import type { PageRecord } from "../types";
+import type { PageRecord, SiteRecord } from "../types";
 import type { StorageAdapter } from "../storage/interface";
 import { isBlockedInternalHost } from "../lib/ssrf-guard";
 import { buildEmbeddingText, generateBatchEmbeddings } from "./embeddings";
@@ -10,11 +10,16 @@ const FETCH_TIMEOUT_MS = 10_000;
 /**
  * Crawl a domain's sitemap.xml and upsert all discovered URLs with embeddings.
  */
-export async function crawlSitemap(domain: string, siteId: string, storage: StorageAdapter): Promise<number> {
+export async function crawlSitemap(domain: string, siteId: string, storage: StorageAdapter, snapshot?: SiteRecord): Promise<number> {
 	if (isBlockedInternalHost(domain)) {
 		console.error(`Blocked sitemap crawl for private host: ${domain}`);
 		return 0;
 	}
+
+	// Direct callers capture before any network request. Queued callers supply
+	// the snapshot taken before scheduling, not when the task starts.
+	if (storage.upsertCrawlPages && !snapshot) snapshot = (await storage.getSite(siteId)) ?? undefined;
+	if (storage.upsertCrawlPages && (!snapshot?.verifiedAt || snapshot.domain !== domain)) return 0;
 
 	const sitemapUrl = `https://${domain}/sitemap.xml`;
 	let count = 0;
@@ -42,6 +47,10 @@ export async function crawlSitemap(domain: string, siteId: string, storage: Stor
 					allEmbeddings.push(...embeddings);
 				}
 				await storage.upsertPages(siteId, pages, allEmbeddings);
+			} else if (storage.upsertCrawlPages) {
+				// A D1 crawl must carry the generation captured before it was queued.
+				if (!snapshot) return 0;
+				await storage.upsertCrawlPages(snapshot, pages);
 			} else {
 				await storage.upsertPages(siteId, pages);
 			}

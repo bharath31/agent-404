@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { D1Storage, StorageNotPortedError } from "../src/storage/d1-sites.ts";
+import { crawlSitemap } from "../src/engine/sitemap.ts";
 
 const NOW = Date.now();
 
@@ -134,6 +135,74 @@ export async function testD1Sites({ config, state }) {
 		assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", reclaim.id), 0);
 		assert.equal(await storage.getSiteByKey(reclaim.apiKey), null);
 
+		// Competing reclaim starts must return the same stored proof challenge.
+		const race = await storage.createSite("proof-race.example", "auth0|A");
+		const challenges = await Promise.all(Array.from({ length: 8 }, () => storage.rotateReclaimToken(race.id)));
+		assert.equal(new Set(challenges).size, 1);
+		let snapshot = await storage.getSite(race.id);
+		assert.equal(snapshot.reclaimToken, challenges[0]);
+		await insertPage(race.id, "https://proof-race.example/original");
+		// A verification completing after the proof snapshot makes reclaim stale.
+		assert(await storage.markVerifiedIfCurrent(snapshot));
+		assert.equal(await storage.reclaimSiteIfCurrent(snapshot, "auth0|B"), null);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", race.id), 1);
+		await storage.rotateReclaimToken(race.id);
+		snapshot = await storage.getSite(race.id);
+		const winners = await Promise.all([
+			storage.reclaimSiteIfCurrent(snapshot, "auth0|B"),
+			storage.reclaimSiteIfCurrent(snapshot, "auth0|C"),
+		]);
+		assert.equal(winners.filter(Boolean).length, 1);
+		const winner = winners.find(Boolean);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", race.id), 0);
+		await insertPage(race.id, "https://proof-race.example/new-owner");
+		assert.equal(await storage.reclaimSiteIfCurrent(snapshot, "auth0|D"), null);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", race.id), 1);
+		assert.equal(await storage.markVerifiedIfCurrent(snapshot), null);
+		assert.equal((await storage.getSite(race.id)).ownerSub, winner.ownerSub);
+
+		// A proof for an unverified generation cannot verify after another owner wins.
+		const verifyRace = await storage.createSite("verify-race.example", "auth0|A");
+		await storage.rotateReclaimToken(verifyRace.id);
+		const verifyProof = await storage.getSite(verifyRace.id);
+		assert(await storage.reclaimSiteIfCurrent(verifyProof, "auth0|B"));
+		assert.equal(await storage.markVerifiedIfCurrent(verifyProof), null);
+		assert.equal((await storage.getSite(verifyRace.id)).ownerSub, "auth0|B");
+
+		// Replacing a challenge invalidates a previously proved token.
+		const replaced = await storage.createSite("replaced-proof.example", "auth0|A");
+		await storage.rotateReclaimToken(replaced.id);
+		const replacedProof = await storage.getSite(replaced.id);
+		await insertPage(replaced.id, "https://replaced-proof.example/keep");
+		await db.prepare("UPDATE sites SET reclaim_token = ? WHERE id = ?").bind("rc_replacement", replaced.id).run();
+		assert.equal(await storage.reclaimSiteIfCurrent(replacedProof, "auth0|B"), null);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", replaced.id), 1);
+
+		// Pause the outbound sitemap response, reclaim while in flight, then release it.
+		const delayed = await storage.createSite("delayed-crawl.example", "auth0|A");
+		const oldGeneration = await storage.markVerifiedIfCurrent(delayed);
+		let release;
+		let fetched;
+		const started = new Promise((resolve) => { fetched = resolve; });
+		const gate = new Promise((resolve) => { release = resolve; });
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = async () => {
+			fetched(); await gate;
+			return new Response("<urlset><url><loc>https://delayed-crawl.example/old</loc></url></urlset>");
+		};
+		try {
+			const crawl = crawlSitemap(delayed.domain, delayed.id, storage, oldGeneration);
+			await started;
+			await storage.rotateReclaimToken(delayed.id);
+			const proof = await storage.getSite(delayed.id);
+			assert(await storage.reclaimSiteIfCurrent(proof, "auth0|B"));
+			release();
+			await crawl;
+			assert.equal(await count("SELECT COUNT(*) AS n FROM pages WHERE site_id = ?", delayed.id), 0);
+			await storage.completeSiteReindexIfCurrent(oldGeneration);
+			assert.equal((await storage.getSite(delayed.id)).ownerSub, "auth0|B");
+		} finally { release(); globalThis.fetch = originalFetch; }
+
 		// A failed batch rolls back its page deletion.
 		const rollback = await storage.createSite("rollback.example", "auth0|owner");
 		await insertPage(rollback.id, "https://rollback.example/p");
@@ -181,5 +250,5 @@ export async function testD1Sites({ config, state }) {
 	} finally {
 		await stop();
 	}
-	console.log("Local D1 sites: create/claim races, keys, basic verify/reclaim, cascade deletion, tenant isolation, and suggestion counts passed");
+	console.log("Local D1 sites: create/claim, competing proof/verify/reclaim, delayed crawl, keys, cascade deletion, tenant isolation, and suggestion counts passed");
 }
