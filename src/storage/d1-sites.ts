@@ -1,0 +1,473 @@
+import type {
+	PageRecord,
+	SiteRecord,
+	SiteStats,
+	SuggestionLog,
+	MatchQualityStats,
+	FunnelStep,
+	FunnelConversionMetrics,
+	RecoveryEvent,
+	RecoveryRateStats,
+	AgentCategory,
+	StandingAuditReport,
+	InstallProbe,
+} from "../types";
+import type { StorageAdapter } from "./interface";
+import type {
+	ActivityPage,
+	ActivityPageOptions,
+	IndexedPagePage,
+	IndexedPagePageOptions,
+	RotateSiteKeyOutcome,
+	SiteInstallation,
+	SiteKeyKind,
+	SiteOverview,
+	SiteSettings,
+	SiteSummary,
+} from "../data/dashboard";
+import type { D1Database } from "./d1-types";
+
+// Use the DB clock inside guarded statements, not the clock at read time, so
+// concurrency checks (claim validity, rotation overlap) are race-safe.
+const NOW_MS = "CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)";
+
+interface SiteRow {
+	id: string;
+	domain: string;
+	api_key: string;
+	public_key: string | null;
+	verified_at: number | null;
+	verification_token: string | null;
+	reclaim_token: string | null;
+	reclaim_requested_at: number | null;
+	owner_sub: string | null;
+	created_at: number;
+	last_cron_at: number | null;
+	previous_api_key: string | null;
+	previous_api_key_expires_at: number | null;
+	previous_public_key: string | null;
+	previous_public_key_expires_at: number | null;
+	reindex_requested_at: number | null;
+	matched_key_type?: "secret" | "public";
+}
+
+export class StorageNotPortedError extends Error {
+	constructor(method: string) {
+		super(`D1 storage does not implement ${method}`);
+		this.name = "StorageNotPortedError";
+	}
+}
+
+export function isStorageNotPortedError(error: unknown): boolean {
+	return (
+		error instanceof StorageNotPortedError ||
+		(error instanceof Error && error.name === "StorageNotPortedError")
+	);
+}
+
+/** Surfaced so the site-create handler can re-read and return the existing
+ * idempotency outcome without exposing another tenant's secret key. */
+export class DuplicateSiteError extends Error {
+	constructor(cause?: unknown) {
+		super(`duplicate site domain: ${cause instanceof Error ? cause.message : String(cause ?? "")}`);
+		this.name = "DuplicateSiteError";
+	}
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+	return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
+}
+
+function isoOrNull(ms: number | null): string | null {
+	return ms == null ? null : new Date(ms).toISOString();
+}
+
+export class D1Storage implements StorageAdapter {
+	constructor(private readonly db: D1Database) {}
+
+	private notPorted(method: string): Promise<never> {
+		return Promise.reject(new StorageNotPortedError(method));
+	}
+
+	private mapSiteRow(row: SiteRow): SiteRecord {
+		return {
+			id: row.id,
+			domain: row.domain,
+			apiKey: row.api_key,
+			publicKey: row.public_key ?? "",
+			verifiedAt: isoOrNull(row.verified_at),
+			verificationToken: row.verification_token ?? "",
+			reclaimToken: row.reclaim_token ?? null,
+			reclaimRequestedAt: isoOrNull(row.reclaim_requested_at),
+			createdAt: new Date(row.created_at).toISOString(),
+			ownerSub: row.owner_sub ?? null,
+		};
+	}
+
+	async createSite(domain: string, ownerSub: string): Promise<SiteRecord> {
+		const id = crypto.randomUUID();
+		const apiKey = `key_${crypto.randomUUID().replace(/-/g, "")}`;
+		const publicKey = `pk_${crypto.randomUUID().replace(/-/g, "")}`;
+		const verificationToken = `vf_${crypto.randomUUID().replace(/-/g, "")}`;
+		try {
+			const row = await this.db.prepare(`
+				INSERT INTO sites (id, domain, api_key, public_key, verification_token, owner_sub, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ${NOW_MS})
+				RETURNING *
+			`).bind(id, domain, apiKey, publicKey, verificationToken, ownerSub).first<SiteRow>();
+			if (!row) throw new Error("D1 site create returned no row");
+			return this.mapSiteRow(row);
+		} catch (error) {
+			if (!isUniqueConstraintError(error)) throw error;
+			// Re-read the domain and return the idempotent outcome only when this
+			// owner already holds it; otherwise surface the duplicate so the API
+			// handler produces its conflict response without exposing a secret.
+			const existing = await this.getSiteByDomain(domain);
+			if (existing && existing.ownerSub === ownerSub) return existing;
+			throw new DuplicateSiteError(error);
+		}
+	}
+
+	async getSite(id: string): Promise<SiteRecord | null> {
+		const row = await this.db.prepare(`SELECT * FROM sites WHERE id = ?`).bind(id).first<SiteRow>();
+		return row ? this.mapSiteRow(row) : null;
+	}
+
+	async getSiteByApiKey(apiKey: string): Promise<SiteRecord | null> {
+		const found = await this.getSiteByKey(apiKey);
+		return found?.keyType === "secret" ? found.site : null;
+	}
+
+	async getSiteByKey(key: string): Promise<{ site: SiteRecord; keyType: "secret" | "public" } | null> {
+		const row = await this.db.prepare(`
+			SELECT *,
+				CASE
+					WHEN api_key = ?
+						OR (previous_api_key = ? AND previous_api_key_expires_at > ${NOW_MS})
+						THEN 'secret'
+					WHEN public_key = ?
+						OR (previous_public_key = ? AND previous_public_key_expires_at > ${NOW_MS})
+						THEN 'public'
+				END AS matched_key_type
+			FROM sites
+			WHERE api_key = ?
+				OR public_key = ?
+				OR (previous_api_key = ? AND previous_api_key_expires_at > ${NOW_MS})
+				OR (previous_public_key = ? AND previous_public_key_expires_at > ${NOW_MS})
+			LIMIT 1
+		`).bind(key, key, key, key, key, key, key, key).first<SiteRow>();
+		if (!row) return null;
+		const keyType = row.matched_key_type;
+		if (keyType !== "secret" && keyType !== "public") return null;
+		return { site: this.mapSiteRow(row), keyType };
+	}
+
+	async getSiteByDomain(domain: string): Promise<SiteRecord | null> {
+		const row = await this.db.prepare(`SELECT * FROM sites WHERE domain = ?`).bind(domain).first<SiteRow>();
+		return row ? this.mapSiteRow(row) : null;
+	}
+
+	async getOwnedSiteByDomain(domain: string, ownerSub: string): Promise<SiteRecord | null> {
+		const row = await this.db.prepare(`
+			SELECT * FROM sites WHERE domain = ? AND owner_sub = ?
+		`).bind(domain, ownerSub).first<SiteRow>();
+		return row ? this.mapSiteRow(row) : null;
+	}
+
+	async listSitesByOwner(ownerSub: string): Promise<SiteRecord[]> {
+		const result = await this.db.prepare(`
+			SELECT * FROM sites WHERE owner_sub = ? ORDER BY created_at DESC
+		`).bind(ownerSub).all<SiteRow>();
+		return (result.results ?? []).map((row) => this.mapSiteRow(row));
+	}
+
+	async claimSite(domain: string, apiKey: string, ownerSub: string): Promise<SiteRecord | null> {
+		const row = await this.db.prepare(`
+			UPDATE sites SET owner_sub = ?
+			WHERE domain = ? AND owner_sub IS NULL
+				AND (
+					api_key = ?
+					OR (previous_api_key = ? AND previous_api_key_expires_at > ${NOW_MS})
+				)
+			RETURNING *
+		`).bind(ownerSub, domain, apiKey, apiKey).first<SiteRow>();
+		return row ? this.mapSiteRow(row) : null;
+	}
+
+	async markVerified(id: string): Promise<void> {
+		const result = await this.db.prepare(`
+			UPDATE sites SET verified_at = ${NOW_MS}, reclaim_token = NULL, reclaim_requested_at = NULL
+			WHERE id = ?
+		`).bind(id).run();
+		if (!result.success) throw new Error("D1 site verify failed");
+	}
+
+	async rotateReclaimToken(id: string): Promise<string> {
+		const existing = await this.db.prepare(`
+			SELECT reclaim_token FROM sites WHERE id = ?
+		`).bind(id).first<{ reclaim_token: string | null }>();
+		const current = existing?.reclaim_token ?? "";
+		if (current) return current;
+		const token = `rc_${crypto.randomUUID().replace(/-/g, "")}`;
+		const result = await this.db.prepare(`
+			UPDATE sites SET reclaim_token = ?, reclaim_requested_at = ${NOW_MS} WHERE id = ?
+		`).bind(token, id).run();
+		if (!result.success) throw new Error("D1 reclaim token rotation failed");
+		return token;
+	}
+
+	async reclaimSite(id: string, ownerSub: string): Promise<SiteRecord> {
+		const apiKey = `key_${crypto.randomUUID().replace(/-/g, "")}`;
+		const publicKey = `pk_${crypto.randomUUID().replace(/-/g, "")}`;
+		const verificationToken = `vf_${crypto.randomUUID().replace(/-/g, "")}`;
+		// Drop the previous holder's index and rotate the credential+owner in one
+		// guarded batch; a failed batch must not delete pages.
+		const [pagesDeleted, updated] = await this.db.batch<SiteRow>([
+			this.db.prepare(`DELETE FROM pages WHERE site_id = ?`).bind(id),
+			this.db.prepare(`
+				UPDATE sites
+				SET api_key = ?,
+					public_key = ?,
+					previous_api_key = NULL,
+					previous_api_key_expires_at = NULL,
+					previous_public_key = NULL,
+					previous_public_key_expires_at = NULL,
+					verification_token = ?,
+					reclaim_token = NULL,
+					reclaim_requested_at = NULL,
+					verified_at = ${NOW_MS},
+					owner_sub = ?
+				WHERE id = ?
+				RETURNING *
+			`).bind(apiKey, publicKey, verificationToken, ownerSub, id),
+		]);
+		if (!pagesDeleted.success || !updated.success) throw new Error("D1 reclaim failed");
+		const row = updated.results?.[0];
+		if (!row) throw new Error("D1 reclaim returned no row");
+		return this.mapSiteRow(row);
+	}
+
+	async rotateSiteKey(
+		siteId: string,
+		ownerSub: string,
+		kind: SiteKeyKind,
+		overlapHours = 24,
+	): Promise<RotateSiteKeyOutcome> {
+		const hours = Number.isFinite(overlapHours)
+			? Math.min(Math.max(Math.trunc(overlapHours), 1), 168)
+			: 24;
+		const key = `${kind === "secret" ? "key" : "pk"}_${crypto.randomUUID().replace(/-/g, "")}`;
+		const update = kind === "secret"
+			? this.db.prepare(`
+				UPDATE sites
+				SET previous_api_key = api_key,
+					previous_api_key_expires_at = ${NOW_MS} + ?,
+					api_key = ?
+				WHERE id = ? AND owner_sub = ?
+					AND (previous_api_key_expires_at IS NULL OR previous_api_key_expires_at <= ${NOW_MS})
+				RETURNING id, previous_api_key_expires_at AS expires_at, ${NOW_MS} AS rotated_at
+			`).bind(hours * 3_600_000, key, siteId, ownerSub)
+			: this.db.prepare(`
+				UPDATE sites
+				SET previous_public_key = public_key,
+					previous_public_key_expires_at = ${NOW_MS} + ?,
+					public_key = ?
+				WHERE id = ? AND owner_sub = ?
+					AND (previous_public_key_expires_at IS NULL OR previous_public_key_expires_at <= ${NOW_MS})
+				RETURNING id, previous_public_key_expires_at AS expires_at, ${NOW_MS} AS rotated_at
+			`).bind(hours * 3_600_000, key, siteId, ownerSub);
+
+		const row = await update.first<{ id: string; expires_at: number; rotated_at: number }>();
+		if (row) {
+			return {
+				ok: true,
+				result: {
+					siteId: row.id,
+					kind,
+					key,
+					previousKeyExpiresAt: new Date(row.expires_at).toISOString(),
+					rotatedAt: new Date(row.rotated_at).toISOString(),
+				},
+			};
+		}
+
+		const existing = await this.db.prepare(
+			kind === "secret"
+				? `SELECT previous_api_key_expires_at AS expires_at FROM sites WHERE id = ? AND owner_sub = ?`
+				: `SELECT previous_public_key_expires_at AS expires_at FROM sites WHERE id = ? AND owner_sub = ?`,
+		).bind(siteId, ownerSub).first<{ expires_at: number | null }>();
+		if (!existing) return { ok: false, reason: "not_found" };
+		const expiresAt = existing.expires_at == null ? null : new Date(existing.expires_at).toISOString();
+		if (expiresAt && Date.parse(expiresAt) > Date.now()) {
+			return { ok: false, reason: "overlap_active", retryAt: expiresAt };
+		}
+		return {
+			ok: false,
+			reason: "overlap_active",
+			retryAt: new Date(Date.now() + hours * 3_600_000).toISOString(),
+		};
+	}
+
+	async requestSiteReindex(
+		siteId: string,
+		ownerSub: string,
+	): Promise<{ id: string; domain: string } | null> {
+		const row = await this.db.prepare(`
+			UPDATE sites SET reindex_requested_at = ${NOW_MS}, last_cron_at = NULL
+			WHERE id = ? AND owner_sub = ?
+			RETURNING id, domain
+		`).bind(siteId, ownerSub).first<{ id: string; domain: string }>();
+		return row ? { id: row.id, domain: row.domain } : null;
+	}
+
+	async completeSiteReindex(siteId: string): Promise<void> {
+		const result = await this.db.prepare(`
+			UPDATE sites SET reindex_requested_at = NULL, last_cron_at = ${NOW_MS} WHERE id = ?
+		`).bind(siteId).run();
+		if (!result.success) throw new Error("D1 reindex completion failed");
+	}
+
+	async deleteOwnedSite(
+		siteId: string,
+		ownerSub: string,
+		normalizedDomain: string,
+	): Promise<boolean> {
+		const row = await this.db.prepare(`
+			DELETE FROM sites WHERE id = ? AND owner_sub = ? AND domain = ? RETURNING id
+		`).bind(siteId, ownerSub, normalizedDomain).first<{ id: string }>();
+		return row !== null;
+	}
+
+	// --- Not yet ported. These fail closed (503) rather than fabricating data. ---
+
+	listSiteSummaries(ownerSub: string): Promise<SiteSummary[]> {
+		return this.notPorted("listSiteSummaries");
+	}
+	getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null> {
+		return this.notPorted("getSiteOverview");
+	}
+	getActivityPage(siteId: string, opts?: ActivityPageOptions): Promise<ActivityPage> {
+		return this.notPorted("getActivityPage");
+	}
+	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions): Promise<IndexedPagePage> {
+		return this.notPorted("getIndexedPagePage");
+	}
+	getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null> {
+		return this.notPorted("getSiteInstallation");
+	}
+	getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null> {
+		return this.notPorted("getSiteSettings");
+	}
+	upsertPage(
+		siteId: string,
+		page: Pick<PageRecord, "url" | "title" | "description" | "headings"> & {
+			contentHash?: string | null;
+		},
+		embedding?: number[] | null,
+	): Promise<void> {
+		return this.notPorted("upsertPage");
+	}
+	upsertPages(
+		siteId: string,
+		pages: (Pick<PageRecord, "url" | "title" | "description" | "headings"> & {
+			contentHash?: string | null;
+		})[],
+		embeddings?: (number[] | null)[],
+	): Promise<void> {
+		return this.notPorted("upsertPages");
+	}
+	getPages(siteId: string, opts?: { limit?: number; pathHint?: string }): Promise<PageRecord[]> {
+		return this.notPorted("getPages");
+	}
+	getPageContentHash(siteId: string, url: string): Promise<string | null> {
+		return this.notPorted("getPageContentHash");
+	}
+	touchPage(siteId: string, url: string): Promise<void> {
+		return this.notPorted("touchPage");
+	}
+	searchByEmbedding(siteId: string, embedding: number[], limit: number): Promise<PageRecord[]> {
+		return this.notPorted("searchByEmbedding");
+	}
+	deleteStalePagesOlderThan(siteId: string, cutoff: string): Promise<number> {
+		return this.notPorted("deleteStalePagesOlderThan");
+	}
+	recordSuggestionServed(
+		siteId: string,
+		deadUrl: string,
+		suggestedUrls: string[],
+		scores?: string,
+		matchTypes?: string,
+	): Promise<void> {
+		return this.notPorted("recordSuggestionServed");
+	}
+	getStats(siteId: string): Promise<SiteStats> {
+		return this.notPorted("getStats");
+	}
+	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]> {
+		return this.notPorted("getSuggestionLogs");
+	}
+	getMatchQualityStats(siteId: string): Promise<MatchQualityStats> {
+		return this.notPorted("getMatchQualityStats");
+	}
+	recordFunnelEvent(
+		step: FunnelStep,
+		domain?: string,
+		metadata?: Record<string, unknown>,
+	): Promise<void> {
+		return this.notPorted("recordFunnelEvent");
+	}
+	getFunnelMetrics(): Promise<FunnelConversionMetrics> {
+		return this.notPorted("getFunnelMetrics");
+	}
+	getLabelPrecision(): Promise<{ labeled: number; correct: number }> {
+		return this.notPorted("getLabelPrecision");
+	}
+	recordRecoveryEvent(
+		siteId: string,
+		deadUrl: string,
+		suggestedUrls: string[],
+		agentCategory: AgentCategory,
+		userAgent?: string,
+		clientHash?: string,
+	): Promise<void> {
+		return this.notPorted("recordRecoveryEvent");
+	}
+	markRecoveryEventRecovered(
+		siteId: string,
+		fetchedUrl: string,
+		windowMs: number,
+		clientHash?: string,
+	): Promise<RecoveryEvent | null> {
+		return this.notPorted("markRecoveryEventRecovered");
+	}
+	getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats> {
+		return this.notPorted("getRecoveryRateStats");
+	}
+	getRecentRecoveryEvents(siteId: string, limit: number): Promise<RecoveryEvent[]> {
+		return this.notPorted("getRecentRecoveryEvents");
+	}
+	saveInstallProbe(probe: InstallProbe): Promise<void> {
+		return this.notPorted("saveInstallProbe");
+	}
+	getLatestInstallProbe(siteId: string): Promise<InstallProbe | null> {
+		return this.notPorted("getLatestInstallProbe");
+	}
+	listSitesNeedingProbe(
+		limit: number,
+		maxAgeHours: number,
+	): Promise<{ id: string; domain: string }[]> {
+		return this.notPorted("listSitesNeedingProbe");
+	}
+	getLiveInstallCount(): Promise<number> {
+		return this.notPorted("getLiveInstallCount");
+	}
+	getTotalSiteCount(): Promise<number> {
+		return this.notPorted("getTotalSiteCount");
+	}
+	saveAuditReport(report: StandingAuditReport): Promise<void> {
+		return this.notPorted("saveAuditReport");
+	}
+	getAuditReport(id: string): Promise<StandingAuditReport | null> {
+		return this.notPorted("getAuditReport");
+	}
+}

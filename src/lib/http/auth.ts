@@ -1,4 +1,4 @@
-import type { PostgresStorage } from "../../storage/postgres";
+import type { StorageAdapter } from "../../storage/interface";
 import type { SiteRecord } from "../../types";
 import { readAuth0Config } from "../../auth/config";
 import {
@@ -14,7 +14,7 @@ export type ApiCredential = { site: SiteRecord; siteId: string; keyType: KeyType
 
 export async function authenticateApiKey(
 	request: Request,
-	storage: PostgresStorage,
+	storage: StorageAdapter,
 	mode: "read" | "write" = "write",
 ): Promise<ApiCredential | Response> {
 	const apiKey = request.headers.get("x-api-key") || "";

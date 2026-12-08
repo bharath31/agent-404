@@ -133,7 +133,7 @@ export async function testD1Otp({ config, vars, state, origin, returnTo }) {
 		assert.equal(parsed.claims.email, email);
 		assert.equal((await request("/auth/login", { headers })).headers.get("location"), "/dashboard");
 		assert.equal((await request(returnTo, { headers })).status, 503);
-		assert.equal((await request("/api/sites", { headers })).status, 503);
+		assert.equal((await request("/api/sites", { headers })).status, 404); // T2 serves site routes; GET without an id is not an endpoint
 		assert.equal((await request("/report/fixture", { headers })).status, 503);
 		assert.equal((await request("/api/funnel/install-cta", { method: "POST" })).status, 503);
 		assert.deepEqual(lookups, [email]);

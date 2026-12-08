@@ -1,17 +1,9 @@
 import { OTP_MAX_ATTEMPTS, OTP_TTL_MS } from "../auth/otp";
 import { OTP_RESEND_COOLDOWN_MS, type OtpChallenge, type OtpChallengeStore } from "./otp-challenge";
+import type { D1Database } from "./d1-types";
 
-/** The subset of the native D1 binding used by this adapter. */
-interface D1Statement {
-	bind(...values: (string | number | null)[]): D1Statement;
-	first<T>(): Promise<T | null>;
-	run(): Promise<{ success: boolean }>;
-}
-
-export interface D1OtpDatabase {
-	prepare(sql: string): D1Statement;
-	batch<T>(statements: D1Statement[]): Promise<{ success: boolean; results: T[] }[]>;
-}
+/** Back-compat alias so the request-scoped factory can name the binding type. */
+export type { D1Database as D1OtpDatabase };
 
 interface ChallengeRow {
 	generation: string;
@@ -26,7 +18,7 @@ const NOW_MS = "CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)";
 const EXPIRED_PRUNE_LIMIT = 25;
 
 export class D1OtpStore implements OtpChallengeStore {
-	constructor(private readonly db: D1OtpDatabase) {}
+	constructor(private readonly db: D1Database) {}
 
 	async issueChallenge(email: string, codeHash: string): Promise<string | null> {
 		const generation = crypto.randomUUID();
@@ -48,7 +40,7 @@ export class D1OtpStore implements OtpChallengeStore {
 			`).bind(EXPIRED_PRUNE_LIMIT),
 		]);
 		if (!issued.success || !pruned.success) throw new Error("D1 challenge issue failed");
-		return issued.results[0]?.generation ?? null;
+		return issued.results?.[0]?.generation ?? null;
 	}
 
 	async readChallenge(email: string): Promise<OtpChallenge | null> {

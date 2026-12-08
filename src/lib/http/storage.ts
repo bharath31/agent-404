@@ -1,13 +1,16 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDatabaseUrl } from "../../config";
-import { D1OtpStore, type D1OtpDatabase } from "../../storage/d1-otp";
-import { PostgresOtpStore } from "../../storage/otp";
+import { D1OtpStore } from "../../storage/d1-otp";
+import { D1Storage } from "../../storage/d1-sites";
+import type { D1Database } from "../../storage/d1-types";
 import type { OtpChallengeStore } from "../../storage/otp-challenge";
+import { PostgresOtpStore } from "../../storage/otp";
+import type { StorageAdapter } from "../../storage/interface";
 import { PostgresStorage } from "../../storage/postgres";
 
 declare global {
 	interface CloudflareEnv {
-		APP_DB?: D1OtpDatabase;
+		APP_DB?: D1Database;
 	}
 }
 
@@ -36,9 +39,12 @@ export function getOtpChallengeStore(): OtpChallengeStore | null {
 	return target.db ? new D1OtpStore(target.db) : null;
 }
 
-/** Only sign-in is ported to D1. Fail closed on all other persistence until
- * the D1 app adapter exists; no mixed backend and no fabricated results. */
-export function getStorage(): PostgresStorage | null {
+/** The request-scoped active app storage. On the Worker, a bound APP_DB serves
+ * the ported site/owner/key/trust slice; not-yet-ported methods fail closed.
+ * Plain Next/Vercel keeps the Postgres adapter. No mixed backend. */
+export function getStorage(): StorageAdapter | null {
 	const target = resolveStorage();
-	return target?.kind === "postgres" ? new PostgresStorage(target.url) : null;
+	if (!target) return null;
+	if (target.kind === "postgres") return new PostgresStorage(target.url);
+	return target.db ? new D1Storage(target.db) : null;
 }
