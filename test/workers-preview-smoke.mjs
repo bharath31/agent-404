@@ -14,6 +14,7 @@ import { testD1Pages } from "./workers-d1-pages.mjs";
 import { testD1Funnel } from "./workers-d1-funnel.mjs";
 import { testD1Dashboard } from "./workers-d1-dashboard.mjs";
 import { testD1Retention } from "./workers-d1-retention.mjs";
+import { testD1Generation } from "./workers-d1-generation.mjs";
 import { testD1Cron } from "./workers-d1-cron.mjs";
 
 const listener = createServer().listen(0, "127.0.0.1");
@@ -168,6 +169,7 @@ try {
 	await testD1Pages({ config, state });
 	await testD1Funnel({ config, state });
 	await testD1Dashboard({ config, state });
+	await testD1Generation({ config, state });
 	await testD1Retention({ config, state });
 	await testD1Cron({ config, state });
 } finally {

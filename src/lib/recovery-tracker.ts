@@ -1,5 +1,5 @@
 import type { StorageAdapter } from "../storage/interface";
-import type { AgentCategory, RecoveryEvent, RecoveryRateStats } from "../types";
+import type { AgentCategory, RecoveryEvent, RecoveryRateStats, SiteRecord } from "../types";
 
 export type { AgentCategory, RecoveryEvent, RecoveryRateStats };
 
@@ -83,11 +83,12 @@ export function recordSuggestionServedEvent(
 	suggestedUrls: string[],
 	userAgent?: string,
 	clientHash?: string,
+	snapshot?: SiteRecord,
 ): Promise<void> {
 	if (!storage) return Promise.resolve();
 	const agentCategory = classifyUserAgent(userAgent);
 	return storage
-		.recordRecoveryEvent(siteId, deadUrl, suggestedUrls, agentCategory, userAgent, clientHash)
+		.recordRecoveryEvent(siteId, deadUrl, suggestedUrls, agentCategory, userAgent, clientHash, snapshot)
 		.catch(() => {});
 }
 
@@ -104,9 +105,10 @@ export function recordFollowOnFetch(
 	fetchedUrl: string,
 	clientHash?: string,
 	windowMs: number = RECOVERY_WINDOW_MS,
+	snapshot?: SiteRecord,
 ): Promise<RecoveryEvent | null> {
 	if (!storage) return Promise.resolve(null);
-	return storage.markRecoveryEventRecovered(siteId, fetchedUrl, windowMs, clientHash).catch(() => null);
+	return storage.markRecoveryEventRecovered(siteId, fetchedUrl, windowMs, clientHash, snapshot).catch(() => null);
 }
 
 /**

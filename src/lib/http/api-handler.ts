@@ -335,11 +335,11 @@ async function handleRegister(request: Request, storage: StorageAdapter): Promis
 		description: body.description || "",
 		headings: JSON.stringify(body.headings || []),
 		contentHash: body.contentHash || null,
-	});
-	schedule(() => recordFollowOnFetch(storage, auth.siteId, body.url as string));
+	}, auth.site);
+	schedule(() => recordFollowOnFetch(storage, auth.siteId, body.url as string, undefined, undefined, auth.site));
 	if (!result.skipped) schedule(async () => {
 		const stats = await storage.getStats(auth.siteId);
-		if (stats.pageCount === 1) await trackFunnelEvent(storage, "install_verified", auth.site.domain, { siteId: auth.siteId, url: body.url });
+		if (stats.pageCount === 1) await trackFunnelEvent(storage, "install_verified", auth.site.domain, { siteId: auth.siteId, url: body.url }, auth.site);
 	});
 	return json(request, { ok: true, skipped: result.skipped }, 200, limit.headers);
 }
@@ -350,11 +350,11 @@ type SuggestionPayload = {
 	jsonLd: unknown;
 };
 
-async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string): Promise<SuggestionPayload> {
+async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string, snapshot?: SiteRecord): Promise<SuggestionPayload> {
 	const deadUrl = normalizeDeadUrl(rawUrl);
 	const cached = getCachedSuggest(siteId, deadUrl) as SuggestionPayload | null;
 	if (cached) {
-		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent));
+		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent, snapshot));
 		return cached;
 	}
 	// Dispatch on vector capability *before* generating any embedding. D1 is
@@ -372,23 +372,24 @@ async function generateSuggestions(storage: StorageAdapter, siteId: string, rawU
 	}
 	const suggestions = findSuggestions(deadUrl, pages, deadUrlEmbedding);
 	const payload = { deadUrl, suggestions, jsonLd: buildJsonLd(suggestions) };
-	schedule(() => logSuggestions(storage, siteId, deadUrl, payload, userAgent));
+	schedule(() => logSuggestions(storage, siteId, deadUrl, payload, userAgent, snapshot));
 	setCachedSuggest(siteId, deadUrl, payload);
 	return payload;
 }
 
-async function logSuggestions(storage: StorageAdapter, siteId: string, deadUrl: string, payload: unknown, userAgent?: string): Promise<void> {
+async function logSuggestions(storage: StorageAdapter, siteId: string, deadUrl: string, payload: unknown, userAgent?: string, snapshot?: SiteRecord): Promise<void> {
 	const suggestions = (payload as { suggestions?: Array<{ url: string; score: number; matchType: string }> }).suggestions;
 	if (!suggestions?.length) return;
 	const suggestedUrls = suggestions.map((suggestion) => suggestion.url);
 	await Promise.all([
-		recordSuggestionServedEvent(storage, siteId, deadUrl, suggestedUrls, userAgent),
+		recordSuggestionServedEvent(storage, siteId, deadUrl, suggestedUrls, userAgent, undefined, snapshot),
 		storage.recordSuggestionServed(
 			siteId,
 			deadUrl,
 			suggestedUrls,
 			JSON.stringify(suggestions.map((suggestion) => suggestion.score)),
 			JSON.stringify(suggestions.map((suggestion) => suggestion.matchType)),
+			snapshot,
 		).catch(() => undefined),
 	]);
 }
@@ -405,7 +406,7 @@ async function handleSuggest(request: Request, storage: StorageAdapter): Promise
 		return json(request, { error: request.method === "GET" ? "url query parameter is required" : "url is required" }, 400, limit.headers);
 	}
 	if (url.length > 2048) return json(request, { error: "url too long" }, 400, limit.headers);
-	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined);
+	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined, auth.site);
 	const headers = new Headers(limit.headers);
 	appendVary(headers, "Accept, Origin, x-api-key");
 	headers.set("Cache-Control", request.method === "GET"

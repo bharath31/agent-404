@@ -79,6 +79,7 @@ export interface StorageAdapter {
 			contentHash?: string | null;
 		},
 		embedding?: number[] | null,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	upsertPages(
 		siteId: string,
@@ -88,8 +89,8 @@ export interface StorageAdapter {
 		embeddings?: (number[] | null)[],
 	): Promise<void>;
 	getPages(siteId: string, opts?: { limit?: number; pathHint?: string }): Promise<PageRecord[]>;
-	getPageContentHash(siteId: string, url: string): Promise<string | null>;
-	touchPage(siteId: string, url: string): Promise<void>;
+	getPageContentHash(siteId: string, url: string, snapshot?: SiteRecord): Promise<string | null>;
+	touchPage(siteId: string, url: string, snapshot?: SiteRecord): Promise<void>;
 	searchByEmbedding(siteId: string, embedding: number[], limit: number): Promise<PageRecord[]>;
 	deleteStalePagesOlderThan(siteId: string, cutoff: string): Promise<number>;
 
@@ -99,6 +100,7 @@ export interface StorageAdapter {
 		suggestedUrls: string[],
 		scores?: string,
 		matchTypes?: string,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	getStats(siteId: string): Promise<SiteStats>;
 	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]>;
@@ -113,6 +115,7 @@ export interface StorageAdapter {
 		step: FunnelStep,
 		domain?: string,
 		metadata?: Record<string, unknown>,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	/** Aggregate conversion metrics across all funnel stages, computed from durable storage. */
 	getFunnelMetrics(): Promise<FunnelConversionMetrics>;
@@ -135,6 +138,7 @@ export interface StorageAdapter {
 		agentCategory: AgentCategory,
 		userAgent?: string,
 		clientHash?: string,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	/**
 	 * BAT-61: correlate a follow-on page fetch with a recent unrecovered
@@ -147,6 +151,7 @@ export interface StorageAdapter {
 		fetchedUrl: string,
 		windowMs: number,
 		clientHash?: string,
+		snapshot?: SiteRecord,
 	): Promise<RecoveryEvent | null>;
 	/** BAT-61: aggregate recovery rate statistics from durable storage. */
 	getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats>;

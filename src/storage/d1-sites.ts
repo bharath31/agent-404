@@ -525,6 +525,15 @@ export class D1Storage implements StorageAdapter {
 		return { site: { id: row.id, domain: row.domain, verified: !!row.verified_at, publicKey: row.public_key ?? '', createdAt: new Date(row.created_at).toISOString() }, rotation: { secretOverlapExpiresAt: isoOrNull(row.previous_api_key_expires_at), publicOverlapExpiresAt: isoOrNull(row.previous_public_key_expires_at) } };
 	}
 
+	// Optional for maintenance/internal callers; request paths pass their authenticated
+	// snapshot so the condition is evaluated in the same statement as the operation.
+	private generationGuard(snapshot?: SiteRecord): { sql: string; args: unknown[] } {
+		return snapshot ? {
+			sql: " AND EXISTS (SELECT 1 FROM sites AS generation WHERE generation.id = ? AND generation.owner_sub IS ? AND generation.verification_token = ? AND generation.verified_at IS ?)",
+			args: [snapshot.id, snapshot.ownerSub, snapshot.verificationToken, snapshot.verifiedAt ? Date.parse(snapshot.verifiedAt) : null],
+		} : { sql: "", args: [] };
+	}
+
 	private static readonly UPSERT_CHUNK_MAX_ROWS = 200;
 	private static readonly UPSERT_CHUNK_MAX_CHARS = 250_000;
 
@@ -534,9 +543,10 @@ export class D1Storage implements StorageAdapter {
 			contentHash?: string | null;
 		},
 		_embedding?: number[] | null,
+		snapshot?: SiteRecord,
 	): Promise<void> {
 		// D1 is lexical-only: embeddings are ignored even if a caller passes one.
-		await this.upsertPages(siteId, [page]);
+		await this.upsertPages(siteId, [page], undefined, snapshot);
 	}
 
 	async upsertPages(
@@ -547,7 +557,7 @@ export class D1Storage implements StorageAdapter {
 		_embeddings?: (number[] | null)[],
 		snapshot?: SiteRecord,
 	): Promise<void> {
-		if (pages.length === 0) return;
+		if (pages.length === 0 || (snapshot && snapshot.id !== siteId)) return;
 		// One bounded multi-row statement per chunk (byte- and row-capped
 		// json_each(?)), never one statement per URL.
 		let chunk: Array<{
@@ -637,17 +647,21 @@ export class D1Storage implements StorageAdapter {
 		return (result.results ?? []).map((row) => this.mapPageRow(row));
 	}
 
-	async getPageContentHash(siteId: string, url: string): Promise<string | null> {
+	async getPageContentHash(siteId: string, url: string, snapshot?: SiteRecord): Promise<string | null> {
+		if (snapshot && snapshot.id !== siteId) return null;
+		const guard = this.generationGuard(snapshot);
 		const row = await this.db.prepare(`
-			SELECT content_hash FROM pages WHERE site_id = ? AND url = ?
-		`).bind(siteId, url).first<{ content_hash: string | null }>();
+			SELECT content_hash FROM pages WHERE site_id = ? AND url = ? ${guard.sql}
+		`).bind(siteId, url, ...guard.args).first<{ content_hash: string | null }>();
 		return row?.content_hash ?? null;
 	}
 
-	async touchPage(siteId: string, url: string): Promise<void> {
+	async touchPage(siteId: string, url: string, snapshot?: SiteRecord): Promise<void> {
+		if (snapshot && snapshot.id !== siteId) return;
+		const guard = this.generationGuard(snapshot);
 		await this.db.prepare(`
-			UPDATE pages SET last_seen = ${NOW_MS} WHERE site_id = ? AND url = ?
-		`).bind(siteId, url).run();
+			UPDATE pages SET last_seen = ${NOW_MS} WHERE site_id = ? AND url = ? ${guard.sql}
+		`).bind(siteId, url, ...guard.args).run();
 	}
 
 	async searchByEmbedding(_siteId: string, _embedding: number[], _limit: number): Promise<PageRecord[]> {
@@ -671,11 +685,14 @@ export class D1Storage implements StorageAdapter {
 		suggestedUrls: string[],
 		scores?: string,
 		matchTypes?: string,
+		snapshot?: SiteRecord,
 	): Promise<void> {
+		if (snapshot && snapshot.id !== siteId) return;
+		const guard = this.generationGuard(snapshot);
 		await this.db.prepare(`
 			INSERT INTO suggestion_logs (site_id, dead_url, suggested_urls, scores, match_types, created_at)
-			VALUES (?, ?, ?, ?, ?, ${NOW_MS})
-		`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), scores ?? null, matchTypes ?? null).run();
+			SELECT ?, ?, ?, ?, ?, ${NOW_MS} WHERE 1=1 ${guard.sql}
+		`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), scores ?? null, matchTypes ?? null, ...guard.args).run();
 	}
 	async getStats(siteId: string): Promise<SiteStats> {
 		const row = await this.db.prepare(`
@@ -702,11 +719,13 @@ export class D1Storage implements StorageAdapter {
 		step: FunnelStep,
 		domain?: string,
 		metadata?: Record<string, unknown>,
+		snapshot?: SiteRecord,
 	): Promise<void> {
+		const guard = this.generationGuard(snapshot);
 		await this.db.prepare(`
 			INSERT INTO funnel_events (step, domain, metadata, created_at)
-			VALUES (?, ?, ?, ${NOW_MS})
-		`).bind(step, domain ?? null, metadata ? JSON.stringify(metadata) : null).run();
+			SELECT ?, ?, ?, ${NOW_MS} WHERE 1=1 ${guard.sql}
+		`).bind(step, domain ?? null, metadata ? JSON.stringify(metadata) : null, ...guard.args).run();
 	}
 	async getFunnelMetrics(): Promise<FunnelConversionMetrics> {
 		const result = await this.db.prepare(`
@@ -744,17 +763,21 @@ export class D1Storage implements StorageAdapter {
 		`).first<{ labeled: number; correct: number }>();
 		return { labeled: Number(row?.labeled ?? 0), correct: Number(row?.correct ?? 0) };
 	}
-	async recordRecoveryEvent(siteId: string, deadUrl: string, suggestedUrls: string[], agentCategory: AgentCategory, userAgent?: string, clientHash?: string): Promise<void> {
-		await this.db.prepare(`INSERT INTO recovery_events (site_id, dead_url, suggested_urls, agent_category, user_agent, client_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ${NOW_MS})`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), agentCategory, userAgent ?? null, clientHash ?? null).run();
+	async recordRecoveryEvent(siteId: string, deadUrl: string, suggestedUrls: string[], agentCategory: AgentCategory, userAgent?: string, clientHash?: string, snapshot?: SiteRecord): Promise<void> {
+		if (snapshot && snapshot.id !== siteId) return;
+		const guard = this.generationGuard(snapshot);
+		await this.db.prepare(`INSERT INTO recovery_events (site_id, dead_url, suggested_urls, agent_category, user_agent, client_hash, created_at) SELECT ?, ?, ?, ?, ?, ?, ${NOW_MS} WHERE 1=1 ${guard.sql}`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), agentCategory, userAgent ?? null, clientHash ?? null, ...guard.args).run();
 	}
 	private mapRecovery(row: RecoveryRow): RecoveryEvent {
 		return { id: String(row.id), siteId: row.site_id, deadUrl: row.dead_url, suggestedUrls: JSON.parse(row.suggested_urls), agentCategory: row.agent_category, userAgent: row.user_agent ?? '', clientHash: row.client_hash || undefined, createdAt: new Date(row.created_at).toISOString(), recovered: !!row.recovered, recoveredUrl: row.recovered_url || undefined, recoveryLatencyMs: row.recovery_latency_ms ?? undefined };
 	}
-	async markRecoveryEventRecovered(siteId: string, fetchedUrl: string, windowMs: number, clientHash?: string): Promise<RecoveryEvent | null> {
-		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) ORDER BY created_at DESC, id DESC LIMIT 50`).bind(siteId, windowMs, clientHash || null, clientHash || null).all<RecoveryRow>()).results ?? [];
+	async markRecoveryEventRecovered(siteId: string, fetchedUrl: string, windowMs: number, clientHash?: string, snapshot?: SiteRecord): Promise<RecoveryEvent | null> {
+		if (snapshot && snapshot.id !== siteId) return null;
+		const guard = this.generationGuard(snapshot);
+		const rows = (await this.db.prepare(`SELECT * FROM recovery_events WHERE site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) ${guard.sql} ORDER BY created_at DESC, id DESC LIMIT 50`).bind(siteId, windowMs, clientHash || null, clientHash || null, ...guard.args).all<RecoveryRow>()).results ?? [];
 		const match = rows.find(row => (JSON.parse(row.suggested_urls) as string[]).some(url => normalizePathname(url) === normalizePathname(fetchedUrl)));
 		if (!match) return null;
-		const row = await this.db.prepare(`UPDATE recovery_events SET recovered = 1, recovered_url = ?, recovery_latency_ms = ${NOW_MS} - created_at WHERE id = ? AND site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) RETURNING *`).bind(fetchedUrl, match.id, siteId, windowMs, clientHash || null, clientHash || null).first<RecoveryRow>();
+		const row = await this.db.prepare(`UPDATE recovery_events SET recovered = 1, recovered_url = ?, recovery_latency_ms = ${NOW_MS} - created_at WHERE id = ? AND site_id = ? AND recovered = 0 AND created_at > ${NOW_MS} - ? AND (? IS NULL OR client_hash = ?) ${guard.sql} RETURNING *`).bind(fetchedUrl, match.id, siteId, windowMs, clientHash || null, clientHash || null, ...guard.args).first<RecoveryRow>();
 		return row ? this.mapRecovery(row) : null;
 	}
 	async getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats> {

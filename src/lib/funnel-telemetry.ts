@@ -1,5 +1,5 @@
 import type { StorageAdapter } from "../storage/interface";
-import type { FunnelStep, FunnelConversionMetrics } from "../types";
+import type { FunnelStep, FunnelConversionMetrics, SiteRecord } from "../types";
 
 export type { FunnelStep, FunnelConversionMetrics };
 
@@ -22,6 +22,7 @@ export function trackFunnelEvent(
 	step: FunnelStep,
 	domain?: string,
 	metadata?: Record<string, unknown>,
+	snapshot?: SiteRecord,
 ): Promise<void> {
 	if (!storage) return Promise.resolve();
 
@@ -30,7 +31,7 @@ export function trackFunnelEvent(
 		.replace(/^https?:\/\//, "")
 		.replace(/\/+$/, "");
 
-	return storage.recordFunnelEvent(step, normalizedDomain, metadata).catch(() => {});
+	return storage.recordFunnelEvent(step, normalizedDomain, metadata, snapshot).catch(() => {});
 }
 
 /**
