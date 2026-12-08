@@ -517,25 +517,29 @@ export class D1Storage implements StorageAdapter {
 		`).bind(siteId, cutoffMs).run();
 		return result.meta?.changes ?? 0;
 	}
-	recordSuggestionServed(
+	async recordSuggestionServed(
 		siteId: string,
 		deadUrl: string,
 		suggestedUrls: string[],
 		scores?: string,
 		matchTypes?: string,
 	): Promise<void> {
-		return this.notPorted("recordSuggestionServed");
+		await this.db.prepare(`
+			INSERT INTO suggestion_logs (site_id, dead_url, suggested_urls, scores, match_types, created_at)
+			VALUES (?, ?, ?, ?, ?, ${NOW_MS})
+		`).bind(siteId, deadUrl, JSON.stringify(suggestedUrls), scores ?? null, matchTypes ?? null).run();
 	}
 	async getStats(siteId: string): Promise<SiteStats> {
 		const row = await this.db.prepare(`
 			SELECT COUNT(*) AS page_count, MAX(last_seen) AS last_seen
 			FROM pages WHERE site_id = ?
 		`).bind(siteId).first<{ page_count: number; last_seen: number | null }>();
+		const suggestions = await this.db.prepare(`
+			SELECT COUNT(*) AS count FROM suggestion_logs WHERE site_id = ?
+		`).bind(siteId).first<{ count: number }>();
 		return {
 			pageCount: Number(row?.page_count ?? 0),
-			// Suggestion telemetry lives in the T4 tables D1 does not have yet;
-			// lexical recovery serves suggestions without counting them here.
-			suggestionsServed: 0,
+			suggestionsServed: Number(suggestions?.count ?? 0),
 			lastBeaconAt: row?.last_seen == null ? null : new Date(row.last_seen).toISOString(),
 		};
 	}
@@ -545,18 +549,51 @@ export class D1Storage implements StorageAdapter {
 	getMatchQualityStats(siteId: string): Promise<MatchQualityStats> {
 		return this.notPorted("getMatchQualityStats");
 	}
-	recordFunnelEvent(
+	async recordFunnelEvent(
 		step: FunnelStep,
 		domain?: string,
 		metadata?: Record<string, unknown>,
 	): Promise<void> {
-		return this.notPorted("recordFunnelEvent");
+		await this.db.prepare(`
+			INSERT INTO funnel_events (step, domain, metadata, created_at)
+			VALUES (?, ?, ?, ${NOW_MS})
+		`).bind(step, domain ?? null, metadata ? JSON.stringify(metadata) : null).run();
 	}
-	getFunnelMetrics(): Promise<FunnelConversionMetrics> {
-		return this.notPorted("getFunnelMetrics");
+	async getFunnelMetrics(): Promise<FunnelConversionMetrics> {
+		const result = await this.db.prepare(`
+			SELECT step, COUNT(*) AS count FROM funnel_events GROUP BY step
+		`).all<{ step: FunnelStep; count: number }>();
+		const counts = new Map((result.results ?? []).map((row) => [row.step, Number(row.count)]));
+		const started = counts.get("audit_started") ?? 0;
+		const completed = counts.get("audit_completed") ?? 0;
+		const shared = counts.get("report_shared") ?? 0;
+		const cta = counts.get("install_cta_clicked") ?? 0;
+		const registered = counts.get("site_registered") ?? 0;
+		const verified = counts.get("install_verified") ?? 0;
+		const rate = (num: number, denom: number) => denom > 0 ? Math.round(num / denom * 1000) / 1000 : 0;
+		return {
+			totalAuditsStarted: started,
+			totalAuditsCompleted: completed,
+			totalReportsShared: shared,
+			totalInstallCtaClicks: cta,
+			totalSitesRegistered: registered,
+			totalInstallsVerified: verified,
+			rates: {
+				auditCompletionRate: rate(completed, started),
+				reportShareRate: rate(shared, completed),
+				installCtaRate: rate(cta, completed),
+				registrationRate: rate(registered, cta),
+				verificationRate: rate(verified, registered),
+				overallFunnelConversion: rate(verified, started),
+			},
+		};
 	}
-	getLabelPrecision(): Promise<{ labeled: number; correct: number }> {
-		return this.notPorted("getLabelPrecision");
+	async getLabelPrecision(): Promise<{ labeled: number; correct: number }> {
+		const row = await this.db.prepare(`
+			SELECT COUNT(label) AS labeled, COUNT(*) FILTER (WHERE label = 'correct') AS correct
+			FROM suggestion_logs
+		`).first<{ labeled: number; correct: number }>();
+		return { labeled: Number(row?.labeled ?? 0), correct: Number(row?.correct ?? 0) };
 	}
 	recordRecoveryEvent(
 		siteId: string,

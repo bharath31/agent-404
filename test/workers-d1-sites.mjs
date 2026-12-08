@@ -156,7 +156,7 @@ export async function testD1Sites({ config, state }) {
 
 		// --- rejected operations change no rows and expose no other tenant's keys ----------
 		const tenantA = await storage.createSite("tenant-a.example", "auth0|A");
-		await storage.createSite("tenant-b.example", "auth0|B");
+		const tenantB = await storage.createSite("tenant-b.example", "auth0|B");
 		const before = await db.prepare("SELECT api_key, public_key FROM sites WHERE id = ?").bind(tenantA.id).first();
 		assert.equal((await storage.rotateSiteKey(tenantA.id, "auth0|B", "secret", 24)).ok, false);
 		assert.deepEqual(await db.prepare("SELECT api_key, public_key FROM sites WHERE id = ?").bind(tenantA.id).first(), before);
@@ -170,9 +170,16 @@ export async function testD1Sites({ config, state }) {
 			lastBeaconAt: null,
 		});
 		await assert.rejects(() => storage.listSiteSummaries("auth0|A"), StorageNotPortedError);
-		await assert.rejects(() => storage.recordSuggestionServed(tenantA.id, "https://tenant-a.example/dead", []), StorageNotPortedError);
+		const precision = await storage.getLabelPrecision();
+		await storage.recordSuggestionServed(tenantA.id, "https://tenant-a.example/dead", ["https://tenant-a.example/live"], "[0.9]", '["moved"]');
+		assert.equal((await storage.getStats(tenantA.id)).suggestionsServed, 1);
+		assert.equal((await storage.getStats(tenantB.id)).suggestionsServed, 0);
+		await db.prepare("UPDATE suggestion_logs SET label = 'correct' WHERE site_id = ?").bind(tenantA.id).run();
+		assert.deepEqual(await storage.getLabelPrecision(), { labeled: precision.labeled + 1, correct: precision.correct + 1 });
+		assert.equal(await storage.deleteOwnedSite(tenantA.id, "auth0|A", tenantA.domain), true);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM suggestion_logs WHERE site_id = ?", tenantA.id), 0);
 	} finally {
 		await stop();
 	}
-	console.log("Built Worker D1 sites: ledger, create/claim races, live+previous keys and expiry, verify/reclaim races, rollback, cascade deletion, tenant isolation, and fail-closed unported methods passed");
+	console.log("Local D1 sites: create/claim races, keys, basic verify/reclaim, cascade deletion, tenant isolation, and suggestion counts passed");
 }

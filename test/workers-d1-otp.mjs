@@ -135,7 +135,17 @@ export async function testD1Otp({ config, vars, state, origin, returnTo }) {
 		assert.equal((await request(returnTo, { headers })).status, 503);
 		assert.equal((await request("/api/sites", { headers })).status, 404); // T2 serves site routes; GET without an id is not an endpoint
 		assert.equal((await request("/report/fixture", { headers })).status, 503);
-		assert.equal((await request("/api/funnel/install-cta", { method: "POST" })).status, 503);
+		assert.equal((await request("/api/funnel/install-cta", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ domain: "cta-fixture.example" }),
+		})).status, 200);
+		let cta;
+		for (let i = 0; i < 40 && !cta; i++) {
+			cta = await db.prepare("SELECT id FROM funnel_events WHERE step = ? AND domain = ?")
+				.bind("install_cta_clicked", "cta-fixture.example").first();
+			if (!cta) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		assert(cta, "install CTA must persist after the response");
 		assert.deepEqual(lookups, [email]);
 		assert.equal(await challenge(email), null);
 

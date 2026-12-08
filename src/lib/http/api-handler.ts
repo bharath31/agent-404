@@ -698,7 +698,6 @@ export async function handleApiRequest(
 		}
 		if (segments[0] === "health") return json(request, { error: "Not found" }, 404);
 		if (segments[0] === "funnel" && segments[1] === "install-cta" && request.method === "POST") {
-			if (resolveStorage()?.kind === "d1") return json(request, SERVICE_UNAVAILABLE, 503);
 			const storage = dependencies && "storage" in dependencies ? dependencies.storage : getStorage();
 			return handleFunnel(request, storage || undefined);
 		}
