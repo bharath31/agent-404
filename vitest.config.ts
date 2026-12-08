@@ -4,5 +4,7 @@ export default defineConfig({
 	test: {
 		include: ["test/**/*.test.ts"],
 		exclude: ["test/e2e.test.ts", "test/browser.test.ts", "test/smoke-published.test.ts"],
+		testTimeout: 15000,
+		hookTimeout: 15000,
 	},
 });

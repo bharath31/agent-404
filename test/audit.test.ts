@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { Hono } from "hono";
 import { audit } from "../src/api/routes/audit.js";
 import { report } from "../src/api/routes/report.js";
@@ -186,6 +186,24 @@ describe("ClaudeBot Probe & Standing Audit (BAT-38, BAT-39)", () => {
 	describe("deep audit mode (BAT-22)", () => {
 		beforeEach(() => {
 			vi.clearAllMocks();
+			// Hermetic probe: the route always calls probeClaudeBotResponse,
+			// which does a real fetch with a 6s abort timeout. In CI DNS for
+			// e.g. broken-crawl.example.com can hang long enough to exceed
+			// the old 5s vitest timeout. Stub fetch to return instantly so
+			// deep-audit tests stay hermetic and never flake on network.
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () =>
+					new Response("<html><body>404</body></html>", {
+						status: 404,
+						headers: { "content-type": "text/html; charset=utf-8" },
+					}),
+				),
+			);
+		});
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
 		});
 
 		const ANALYSIS = {
