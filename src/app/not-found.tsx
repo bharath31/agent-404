@@ -21,11 +21,11 @@ export default function NotFound() {
 						<Link href="/dashboard">Dashboard</Link>
 					</div>
 				</div>
-				<div className={styles.trace} aria-label="Unresolved recovery trace">
-					<div><span>01</span><strong>404 request</strong><code>current path</code></div>
-					<div><span>02</span><strong>Matcher</strong><code>no indexed match</code></div>
-					<div data-muted="true"><span>03</span><strong>Link / JSON-LD</strong><code>not attached</code></div>
-					<div data-muted="true"><span>04</span><strong>Destination</strong><code>choose a verified route</code></div>
+				<div className={styles.trace} data-ui aria-label="Unresolved recovery trace">
+					<div><span>✓</span><strong>404 request</strong><code>current path</code></div>
+					<div><span>●</span><strong>Matcher</strong><code>no indexed match</code></div>
+					<div data-muted="true"><span>●</span><strong>Link / JSON-LD</strong><code>not attached</code></div>
+					<div data-muted="true"><span>→</span><strong>Destination</strong><code>choose a verified route</code></div>
 				</div>
 			</section>
 		</main>

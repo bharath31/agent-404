@@ -16,7 +16,7 @@ function ruleBlock(selector: string): string {
 
 describe("landing request-trace card", () => {
 	it("keeps the trace-step grid column shrinkable so long content cannot widen the rail", () => {
-		expect(ruleBlock(".traceStep")).toContain("grid-template-columns: 46px minmax(0, 1fr)");
+		expect(ruleBlock(".traceStep")).toContain("grid-template-columns: 36px minmax(0, 1fr)");
 	});
 
 	it("lets the trace-step row shrink below its content width", () => {
@@ -31,13 +31,11 @@ describe("landing request-trace card", () => {
 		expect(block).toContain("white-space: nowrap");
 	});
 
-	it("draws the vertical rail on the trace rail, not the whole card, so it cannot run through the topbar", () => {
+	it("keeps the trace card free of vertical hairlines and spacing-based separators", () => {
 		const card = css.match(/\.heroEvidence\s*\{[^}]*\}/)?.[0] ?? "";
 		expect(card).not.toContain("::before");
-		const rail = ruleBlock(".traceRail::before");
-		expect(rail).toContain("top: 0");
-		expect(rail).toContain("bottom: 0");
-		expect(ruleBlock(".traceRail")).toContain("position: relative");
+		expect(css).not.toContain(".traceRail::before");
+		expect(ruleBlock(".traceRail")).toContain("display: grid");
 	});
 
 	it("keeps the trace card structure with right-aligned step metadata", async () => {
