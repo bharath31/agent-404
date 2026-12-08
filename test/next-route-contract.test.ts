@@ -47,9 +47,33 @@ afterEach(() => {
 	for (const key of authEnv) delete process.env[key];
 	delete process.env.DATABASE_URL;
 	delete process.env.POSTGRES_URL;
+	delete process.env.CRON_SECRET;
 });
 
 describe("Next Route Handler contracts", () => {
+	it("rejects unauthorized cron before storage and selects only verified due sites", async () => {
+		process.env.CRON_SECRET = "cron-secret";
+		const query = vi.fn(async (sql: string) => ({ rows: sql.includes("COUNT(*)::int AS n") ? [{ n: 0 }] : [], rowCount: 0 }));
+		const storage = {
+			getSql: () => ({ query }),
+			listSitesNeedingProbe: async () => [],
+			getLiveInstallCount: async () => 0,
+			getTotalSiteCount: async () => 0,
+		} as unknown as PostgresStorage;
+		for (const authorization of [undefined, "Bearer wrong"]) {
+			const headers = authorization ? { authorization } : undefined;
+			const response = await handleApiRequest(new Request("https://example.org/api/cron", { headers }), ["cron"], { storage });
+			expect(response.status).toBe(401);
+		}
+		expect(query).not.toHaveBeenCalled();
+		const response = await handleApiRequest(new Request("https://example.org/api/cron", {
+			headers: { authorization: "Bearer cron-secret" },
+		}), ["cron"], { storage });
+		expect(response.status).toBe(200);
+		const due = query.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("last_cron_at"));
+		expect(due).toHaveLength(2);
+		for (const sql of due) expect(sql).toMatch(/verified_at IS NOT NULL AND \(last_cron_at IS NULL OR/);
+	});
 	it("preserves health JSON, CORS, and security headers", async () => {
 		const request = new Request("https://agent404.bharath.sh/api/health", {
 			headers: { Origin: "https://docs.example.com" },

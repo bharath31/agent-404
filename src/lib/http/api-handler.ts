@@ -618,11 +618,11 @@ async function handleCron(request: Request, storage: PostgresStorage): Promise<R
 	const budgetMs = 18_000;
 	const started = Date.now();
 	const { rows: backlogRows } = await sql.query(
-		`SELECT COUNT(*)::int AS n FROM sites WHERE last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours'`, [],
+		`SELECT COUNT(*)::int AS n FROM sites WHERE verified_at IS NOT NULL AND (last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours')`, [],
 	);
 	const remainingAtStart = Number(backlogRows[0]?.n ?? 0);
 	const { rows } = await sql.query(
-		`SELECT id, domain FROM sites WHERE last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours' ORDER BY last_cron_at NULLS FIRST LIMIT 15`, [],
+		`SELECT id, domain FROM sites WHERE verified_at IS NOT NULL AND (last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours') ORDER BY last_cron_at NULLS FIRST LIMIT 15`, [],
 	);
 	const results: Array<{ domain: string; crawled: number; pruned: number; backfilled: number }> = [];
 	let stoppedForBudget = false;
