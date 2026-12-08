@@ -418,7 +418,7 @@ export class D1Storage implements StorageAdapter {
 			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000) total,
 			(SELECT COUNT(*) FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1) recovered,
 			(SELECT AVG(recovery_latency_ms) FROM (SELECT recovery_latency_ms, ROW_NUMBER() OVER (ORDER BY recovery_latency_ms) rn, COUNT(*) OVER () n FROM recovery_events WHERE site_id = ?1 AND created_at >= ${NOW_MS} - 2592000000 AND recovered = 1 AND recovery_latency_ms IS NOT NULL) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)) median,
-			(SELECT MAX(t) FROM (SELECT MAX(last_seen) t FROM pages WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM suggestion_logs WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM recovery_events WHERE site_id = ?1 UNION ALL SELECT MAX(probed_at) FROM install_probes WHERE site_id = ?1)) last`).bind(siteId).first<{pages:number; suggestions:number; total:number; recovered:number; median:number|null; last:number|null}>();
+			(SELECT MAX(t) FROM (SELECT MAX(last_seen) t FROM pages WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM suggestion_logs WHERE site_id = ?1 UNION ALL SELECT MAX(last_created_at) FROM suggestion_daily_rollups WHERE site_id = ?1 UNION ALL SELECT MAX(created_at) FROM recovery_events WHERE site_id = ?1 UNION ALL SELECT MAX(probed_at) FROM install_probes WHERE site_id = ?1)) last`).bind(siteId).first<{pages:number; suggestions:number; total:number; recovered:number; median:number|null; last:number|null}>();
 		if (!row) throw new Error('D1 dashboard metrics returned no row');
 		return { ...row, probe: await this.getLatestInstallProbe(siteId) };
 	}
@@ -683,7 +683,8 @@ export class D1Storage implements StorageAdapter {
 			FROM pages WHERE site_id = ?
 		`).bind(siteId).first<{ page_count: number; last_seen: number | null }>();
 		const suggestions = await this.db.prepare(`
-			SELECT COUNT(*) AS count FROM suggestion_logs WHERE site_id = ?
+			SELECT (SELECT COUNT(*) FROM suggestion_logs WHERE site_id = ?1) +
+				COALESCE((SELECT SUM(count) FROM suggestion_daily_rollups WHERE site_id = ?1), 0) AS count
 		`).bind(siteId).first<{ count: number }>();
 		return {
 			pageCount: Number(row?.page_count ?? 0),
