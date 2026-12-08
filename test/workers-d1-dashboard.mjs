@@ -10,6 +10,12 @@ export async function testD1Dashboard({ config, state }) {
   const db = platform.env[config.d1_databases[0].binding], storage = new D1Storage(db);
   const a = await storage.createSite('dashboard-a.invalid', 'dashboard-owner-a');
   const b = await storage.createSite('dashboard-b.invalid', 'dashboard-owner-b');
+  const probe = { id: 'manual', siteId: a.id, probedAt: new Date().toISOString(), probePath: '/probe', status: 404, verdict: 'unrecovered_404', hasLinkHeaders: false, hasJsonLd: false, linkHeader: null, summary: '', source: 'manual' };
+  assert.equal(await storage.saveInstallProbeForGeneration(probe, a), true);
+  await db.prepare("UPDATE sites SET owner_sub = 'replacement', verification_token = 'replacement-generation' WHERE id = ?").bind(a.id).run();
+  assert.equal(await storage.saveInstallProbeForGeneration(probe, a), false, 'stale probe cannot cross ownership change');
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM install_probes WHERE site_id = ?').bind(a.id).first()).n, 1);
+  await db.prepare('UPDATE sites SET owner_sub = ?, verification_token = ? WHERE id = ?').bind(a.ownerSub, a.verificationToken, a.id).run();
   await storage.upsertPage(a.id, { url: `https://${a.domain}/alpha`, title: 'Alpha', description: '', headings: [] });
   await storage.upsertPage(a.id, { url: `https://${a.domain}/beta`, title: 'Beta', description: '', headings: [] });
   await storage.upsertPage(b.id, { url: `https://${b.domain}/secret`, title: 'Secret', description: '', headings: [] });

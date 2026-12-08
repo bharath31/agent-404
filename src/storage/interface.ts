@@ -160,6 +160,8 @@ export interface StorageAdapter {
 	 * install is actually serving recovery. See migrations/0011_install_probes.sql.
 	 */
 	saveInstallProbe(probe: InstallProbe): Promise<void>;
+	/** Persist only if the authorized site generation is still current. */
+	saveInstallProbeForGeneration?(probe: InstallProbe, site: SiteRecord): Promise<boolean>;
 	getLatestInstallProbe(siteId: string): Promise<InstallProbe | null>;
 	/** Sites whose latest probe is missing or older than maxAgeHours, stalest first. */
 	listSitesNeedingProbe(

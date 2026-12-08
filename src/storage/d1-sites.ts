@@ -773,6 +773,17 @@ export class D1Storage implements StorageAdapter {
 			.bind(probe.siteId, probe.probePath, probe.status, probe.verdict,
 				Number(probe.hasLinkHeaders), Number(probe.hasJsonLd), probe.linkHeader, probe.summary, probe.source).run();
 	}
+	async saveInstallProbeForGeneration(probe: InstallProbe, site: SiteRecord): Promise<boolean> {
+		if (probe.siteId !== site.id) return false;
+		const result = await this.db.prepare(`INSERT INTO install_probes
+			(site_id, probed_at, probe_path, status, verdict, has_link_headers, has_json_ld, link_header, summary, source)
+			SELECT id, ${NOW_MS}, ?, ?, ?, ?, ?, ?, ?, ? FROM sites
+			WHERE id = ? AND owner_sub IS ? AND verification_token = ? AND verified_at IS ?`)
+			.bind(probe.probePath, probe.status, probe.verdict, Number(probe.hasLinkHeaders), Number(probe.hasJsonLd),
+				probe.linkHeader, probe.summary, probe.source, site.id, site.ownerSub, site.verificationToken,
+				site.verifiedAt ? Date.parse(site.verifiedAt) : null).run();
+		return (result.meta?.changes ?? 0) === 1;
+	}
 	async getLatestInstallProbe(siteId: string): Promise<InstallProbe | null> {
 		const row = await this.db.prepare(`SELECT * FROM install_probes WHERE site_id = ?
 			ORDER BY probed_at DESC, id DESC LIMIT 1`).bind(siteId).first<{

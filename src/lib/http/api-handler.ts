@@ -565,7 +565,10 @@ async function handleDashboardProbe(request: Request, storage: StorageAdapter): 
 		linkHeader: result.comparison.current.headers[0] ?? null,
 		summary: result.summary, source: "manual",
 	};
-	schedule(() => storage.saveInstallProbe(probe));
+	schedule(async () => {
+		if (storage.saveInstallProbeForGeneration) await storage.saveInstallProbeForGeneration(probe, site);
+		else await storage.saveInstallProbe(probe);
+	});
 	return attachRolledCookie(json(request, {
 		ok: true,
 		probe: { ...probe, id: undefined, headers: result.headersSnippet, bodySnippet: result.bodySnippet },
