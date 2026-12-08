@@ -144,19 +144,19 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
 					</header>
 					<ol className={styles.trace}>
 						<li data-complete="true">
-							<span>01</span>
+							<span>✓</span>
 							<div><strong>404 request</strong><code>{report.claudeBotProbe.targetUrl}</code></div>
 						</li>
 						<li data-complete={report.claudeBotProbe.hasSuggestions}>
-							<span>02</span>
+							<span>●</span>
 							<div><strong>Matcher</strong><code>{report.claudeBotProbe.hasSuggestions ? "destination ranked" : "no destination"}</code></div>
 						</li>
 						<li data-complete={report.summary.linkHeadersConfigured || report.summary.jsonLdConfigured}>
-							<span>03</span>
+							<span>●</span>
 							<div><strong>Link / JSON-LD</strong><code>{report.summary.linkHeadersConfigured || report.summary.jsonLdConfigured ? "evidence returned" : "evidence missing"}</code></div>
 						</li>
 						<li data-complete={Boolean(target)}>
-							<span>04</span>
+							<span>→</span>
 							<div><strong>Destination</strong><code>{target ?? "not available"}</code></div>
 						</li>
 					</ol>

@@ -142,7 +142,7 @@ function AddSiteDialog({ onClose }: { onClose: () => void }) {
 		<div className={styles.dialogBackdrop} role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target && !busy) onClose(); }}>
 			<section ref={dialogRef} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="add-site-title">
 				<header className={styles.dialogHeader}>
-					<div><p className={styles.eyebrow}>Portfolio</p><h2 id="add-site-title">Add a site</h2></div>
+					<div><h2 id="add-site-title">Add a site</h2></div>
 					<button type="button" className={styles.iconButton} onClick={onClose} aria-label="Close"><CloseIcon /></button>
 				</header>
 				{created ? (
