@@ -48,54 +48,32 @@ export function DashboardShell({ sites, viewerEmail, children }: { sites: SiteNa
 	}, [drawerOpen]);
 
 	const base = activeDomain ? `/dashboard/${encodeURIComponent(activeDomain)}` : "/dashboard";
-	const pageLabel = activeDomain ? scopedNav.find(({ suffix }) => pathname === `${base}${suffix}`)?.label ?? "Overview" : "Sites";
 
 	return (
 		<div className={styles.appShell}>
 			<a href="#dashboard-content" className={styles.skipLink}>Skip to content</a>
-			<aside className={styles.rail} aria-label="Dashboard navigation">
-				<RailContent sites={sites} viewerEmail={viewerEmail} activeDomain={activeDomain} pathname={pathname} />
-			</aside>
-			{drawerOpen ? <div className={styles.drawerBackdrop} role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setDrawerOpen(false); }}><aside id="dashboard-drawer" ref={drawerRef} className={styles.drawer} role="dialog" aria-modal="true" aria-label="Dashboard navigation"><button type="button" className={styles.drawerClose} onClick={() => { setDrawerOpen(false); menuButtonRef.current?.focus(); }} aria-label="Close navigation"><CloseIcon /></button><RailContent sites={sites} viewerEmail={viewerEmail} activeDomain={activeDomain} pathname={pathname} /></aside></div> : null}
-			<div className={styles.workspace}>
-				<header className={styles.topbar}>
-					<button ref={menuButtonRef} className={styles.mobileMenu} type="button" onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-controls="dashboard-drawer" aria-expanded={drawerOpen}><MenuIcon /></button>
-					<nav className={styles.breadcrumbs} aria-label="Breadcrumb">
-						<Link href="/dashboard">All Sites</Link>
-						{activeDomain ? <><span>/</span><Link href={base} className="mono">{activeDomain}</Link>{pageLabel !== "Overview" ? <><span>/</span><strong>{pageLabel}</strong></> : null}</> : null}
-					</nav>
-					<div className={styles.topbarActions}><a href="/skills/agent-404" target="_blank" rel="noreferrer">Docs <ExternalIcon size={13} /></a><ThemeToggle /></div>
-				</header>
-				<main id="dashboard-content" className={styles.main}>{children}</main>
-				{activeDomain ? (
-					<nav className={styles.mobileDock} aria-label={`${activeDomain} mobile navigation`}>
-						{scopedNav.map(({ suffix, label, icon: Icon }) => {
-							const href = `${base}${suffix}`;
-							const active = pathname === href;
-							return <Link key={label} href={href} className={active ? styles.mobileDockActive : undefined} aria-current={active ? "page" : undefined}><Icon size={17} /><span>{label}</span></Link>;
-						})}
-					</nav>
-				) : null}
-			</div>
+			<header className={styles.topbar}>
+				<button ref={menuButtonRef} className={styles.mobileMenu} type="button" onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-controls="dashboard-drawer" aria-expanded={drawerOpen}><MenuIcon /></button>
+				<Link href="/dashboard" className={styles.brand} aria-label="agent-404 dashboard"><span aria-hidden="true">↳</span><strong className="mono">agent-404</strong></Link>
+				<div className={styles.topbarSwitcher}><SiteSwitcher sites={sites} activeDomain={activeDomain} /></div>
+				<nav className={styles.topbarNav} aria-label={activeDomain ? `${activeDomain} navigation` : "Portfolio navigation"}>
+					{activeDomain ? scopedNav.map(({ suffix, label }) => {
+						const href = `${base}${suffix}`;
+						const active = pathname === href;
+						return <Link key={label} href={href} className={active ? styles.navActive : undefined} aria-current={active ? "page" : undefined}>{label}</Link>;
+					}) : <Link href="/dashboard" className={styles.navActive} aria-current="page">Sites</Link>}
+				</nav>
+				<div className={styles.topbarActions}>
+					<a href="/skills/agent-404" target="_blank" rel="noreferrer">Docs <ExternalIcon size={13} /></a>
+					<ThemeToggle />
+					<div className={styles.accountBadge} aria-label={viewerEmail ? `Signed in as ${viewerEmail}` : "Signed in"} title={viewerEmail ?? undefined}><span>{viewerEmail?.charAt(0).toUpperCase() ?? "A"}</span></div>
+					<a href="/auth/logout" className={styles.signOut}>Sign out</a>
+				</div>
+			</header>
+
+			{drawerOpen ? <div className={styles.drawerBackdrop} role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setDrawerOpen(false); }}><aside id="dashboard-drawer" ref={drawerRef} className={styles.drawer} role="dialog" aria-modal="true" aria-label="Dashboard navigation"><button type="button" className={styles.drawerClose} onClick={() => { setDrawerOpen(false); menuButtonRef.current?.focus(); }} aria-label="Close navigation"><CloseIcon /></button><div className={styles.drawerSwitcher}><SiteSwitcher sites={sites} activeDomain={activeDomain} /></div><nav className={styles.drawerNav} aria-label="Dashboard navigation">{activeDomain ? scopedNav.map(({ suffix, label }) => { const href = `${base}${suffix}`; const active = pathname === href; return <Link key={label} href={href} className={active ? styles.navActive : undefined} aria-current={active ? "page" : undefined}>{label}</Link>; }) : <Link href="/dashboard" className={styles.navActive} aria-current="page">Sites</Link>}</nav></aside></div> : null}
+
+			<main id="dashboard-content" className={styles.main}>{children}</main>
 		</div>
 	);
-}
-
-function RailContent({ sites, viewerEmail, activeDomain, pathname }: { sites: SiteNavItem[]; viewerEmail: string | null; activeDomain: string | null; pathname: string }) {
-	const base = activeDomain ? `/dashboard/${encodeURIComponent(activeDomain)}` : "/dashboard";
-	return <>
-		<div className={styles.railBrand}><Link href="/dashboard" aria-label="agent-404 dashboard"><span aria-hidden="true">↳</span><strong className="mono">agent-404</strong></Link></div>
-		<div className={styles.railSwitcher}><SiteSwitcher sites={sites} activeDomain={activeDomain} /></div>
-		<nav className={styles.railNav} aria-label={activeDomain ? `${activeDomain} navigation` : "Portfolio navigation"}>
-			{activeDomain ? scopedNav.map(({ suffix, label, icon: Icon }) => {
-				const href = `${base}${suffix}`;
-				const active = pathname === href;
-				return <Link key={label} href={href} className={active ? styles.navActive : undefined} aria-current={active ? "page" : undefined}><Icon size={15} /><span>{label}</span></Link>;
-			}) : <Link href="/dashboard" className={styles.navActive} aria-current="page"><GridIcon size={15} /><span>Sites</span></Link>}
-		</nav>
-		<div className={styles.railBottom}>
-			<div className={styles.accountBadge} aria-label={viewerEmail ? `Signed in as ${viewerEmail}` : "Signed in"}><span>{viewerEmail?.charAt(0).toUpperCase() ?? "A"}</span><div><strong>{viewerEmail?.split("@")[0] ?? "Account"}</strong><small>{viewerEmail ?? "Owner"}</small></div></div>
-			<a href="/auth/logout" className={styles.signOut}>Sign out</a>
-		</div>
-	</>;
 }
