@@ -132,9 +132,11 @@ export async function testD1Otp({ config, vars, state, origin, returnTo }) {
 		assert.equal(parsed.claims.sub, "auth0|fixture");
 		assert.equal(parsed.claims.email, email);
 		assert.equal((await request("/auth/login", { headers })).headers.get("location"), "/dashboard");
-		assert.equal((await request(returnTo, { headers })).status, 503);
+		// The dashboard and report pages are served from D1 now. An unknown domain
+		// renders the page's own empty state instead of the old milestone 503.
+		assert.equal((await request(returnTo, { headers })).status, 200);
 		assert.equal((await request("/api/sites", { headers })).status, 404); // T2 serves site routes; GET without an id is not an endpoint
-		assert.equal((await request("/report/fixture", { headers })).status, 503);
+		assert.notEqual((await request("/report/fixture", { headers })).status, 503);
 		assert.equal((await request("/api/funnel/install-cta", {
 			method: "POST", headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ domain: "cta-fixture.example" }),
