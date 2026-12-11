@@ -5,6 +5,12 @@
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
 	"keep_vars": true,
+	// Daily maintenance (sitemap crawl, rollups, retention). UTC, same schedule
+	// the Vercel project used before the move. Invokes GET /api/cron with the
+	// CRON_SECRET bearer from the Worker secret store.
+	"triggers": {
+		"crons": ["0 3 * * *"]
+	},
 	"d1_databases": [
 		{
 			"binding": "APP_DB",
