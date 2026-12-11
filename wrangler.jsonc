@@ -9,6 +9,8 @@
 		{
 			"binding": "APP_DB",
 			"database_name": "agent-404-production",
+			// Account-scoped identifier (not a secret). Required for remote deploy.
+			"database_id": "ace7373a-3cc6-4acf-9b06-f9f57591db4b",
 			"migrations_dir": "migrations/d1"
 		}
 	],

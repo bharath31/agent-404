@@ -1,6 +1,15 @@
-# The D1 migration is incomplete. This workflow validates only; it must not
-# apply remote migrations or deploy until the full release and staging gates pass.
-name: Validate Cloudflare Workers
+# Deploy the Next.js app (via OpenNext) and its D1 database to Cloudflare Workers.
+#
+# Runs on every push to main once `verify` passes. Also manually dispatchable
+# against a branch to prove a release candidate deploys.
+#
+# Required repository secrets:
+#   CLOUDFLARE_API_TOKEN   - Workers Scripts:Edit, D1:Edit, D1:Read
+#   CLOUDFLARE_ACCOUNT_ID  - Cloudflare account id
+#
+# Runtime secrets (Auth0, Resend, CRON_SECRET, ...) are Worker secrets and are
+# NOT managed here. `keep_vars: true` in wrangler.jsonc preserves them.
+name: Deploy to Cloudflare
 
 on:
   push:
@@ -8,11 +17,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: validate-workers-${{ github.ref }}
+  group: deploy-cloudflare-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,3 +33,37 @@ jobs:
       - run: npm run verify
       - run: npm run build:workers
       - run: npm run test:workers
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build Worker bundle
+        run: npm run build:workers
+      - name: Show pending D1 migrations
+        run: npx wrangler d1 migrations list agent-404-production --config wrangler.jsonc --env '' --remote
+      - name: Apply D1 migrations
+        run: npx wrangler d1 migrations apply agent-404-production --config wrangler.jsonc --env '' --remote
+      - name: Deploy Worker
+        run: npx wrangler deploy --config wrangler.jsonc --env ''
+      - name: Smoke test production
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://agent404.bharath.sh/api/health || true)
+            echo "attempt $attempt: /api/health -> $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "Health check did not return 200" >&2
+          exit 1
