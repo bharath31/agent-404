@@ -358,3 +358,64 @@ describe("Next dashboard proxy", () => {
 		expect(response.headers.get("set-cookie")).toContain("a404_session=");
 	});
 });
+
+// A bound Worker must serve the dashboard and report pages. These regressions
+// guard the readiness gate: it previously rejected every D1 request after the
+// storage migration completed, so a signed-in owner saw "Service unavailable".
+describe("Next dashboard proxy on a bound D1 Worker", () => {
+	const fakeDb = { prepare: () => { throw new Error("not queried by the proxy"); } };
+	const withBoundD1 = (bound: boolean) => {
+		vi.doMock("@opennextjs/cloudflare", () => ({
+			getCloudflareContext: () => ({ env: bound ? { APP_DB: fakeDb } : {} }),
+		}));
+	};
+	const authVars = () => {
+		process.env.AUTH0_DOMAIN = "tenant.example.auth0.com";
+		process.env.AUTH0_CLIENT_ID = "client";
+		process.env.AUTH0_CLIENT_SECRET = "secret";
+		process.env.AUTH0_SESSION_ENCRYPTION_KEY = "a".repeat(32);
+	};
+	const cookie = () => {
+		const issued = issueSessionCookie(
+			{ sub: "auth0|owner", iss: "https://tenant.example.auth0.com" },
+			process.env.AUTH0_SESSION_ENCRYPTION_KEY!,
+		);
+		return sessionCookieString(issued.value, issued.maxAge).split(";")[0];
+	};
+
+	afterEach(() => {
+		vi.doUnmock("@opennextjs/cloudflare");
+		vi.resetModules();
+	});
+
+	it("serves a signed-in dashboard instead of returning the stale 503", async () => {
+		withBoundD1(true);
+		authVars();
+		vi.resetModules();
+		const { proxy: boundProxy } = await import("../src/proxy");
+		const response = boundProxy(new NextRequest("https://agent404.bharath.sh/dashboard", {
+			headers: { Cookie: cookie() },
+		}));
+		expect(response.status).toBe(200);
+	});
+
+	it("serves report permalinks on D1", async () => {
+		withBoundD1(true);
+		authVars();
+		vi.resetModules();
+		const { proxy: boundProxy } = await import("../src/proxy");
+		const response = boundProxy(new NextRequest("https://agent404.bharath.sh/report/abc"));
+		expect(response.status).not.toBe(503);
+	});
+
+	it("still fails closed when the Worker has no D1 binding", async () => {
+		withBoundD1(false);
+		authVars();
+		vi.resetModules();
+		const { proxy: unboundProxy } = await import("../src/proxy");
+		const response = unboundProxy(new NextRequest("https://agent404.bharath.sh/dashboard", {
+			headers: { Cookie: cookie() },
+		}));
+		expect(response.status).toBe(503);
+	});
+});

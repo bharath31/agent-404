@@ -44,8 +44,6 @@ export function proxy(request: NextRequest): NextResponse {
 	if (!target || (target.kind === "d1" && !target.db)) return unavailable(request);
 
 	if (pathname !== "/dashboard" && !pathname.startsWith("/dashboard/")) {
-		// The D1 login milestone does not serve Postgres-backed reports.
-		if (pathname.startsWith("/report/") && target.kind === "d1") return unavailable(request);
 		return NextResponse.next();
 	}
 
@@ -59,10 +57,6 @@ export function proxy(request: NextRequest): NextResponse {
 		loginUrl.searchParams.set("return_to", `${pathname}${request.nextUrl.search}`);
 		return NextResponse.redirect(loginUrl, 302);
 	}
-
-	// Let a bound Worker reach login, but do not roll sessions for a dashboard
-	// that cannot yet load owner data from D1.
-	if (target.kind === "d1") return unavailable(request);
 
 	const forwardedHeaders = new Headers(request.headers);
 	forwardedHeaders.set("x-next-pathname", pathname);
