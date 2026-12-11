@@ -92,6 +92,16 @@ describe("probeClaudeBotResponse", () => {
 		expect(r.status).toBe(0);
 	});
 
+	it("refuses redirects and bounds streamed response bodies", async () => {
+		const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/" } }));
+		vi.stubGlobal("fetch", fetchMock);
+		expect((await probeClaudeBotResponse("example.org")).verdict).toBe("error");
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock.mock.calls[0][1].redirect).toBe("manual");
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("x".repeat(1_000_001), { status: 404 })));
+		expect((await probeClaudeBotResponse("example.org")).verdict).toBe("error");
+	});
+
 	it("rejects internal hosts (SSRF guard)", async () => {
 		vi.stubGlobal("fetch", vi.fn());
 		await expect(probeClaudeBotResponse("127.0.0.1", "/x")).rejects.toThrow(

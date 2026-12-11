@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { crawlSitemap } from "../src/engine/sitemap.js";
+import { crawlSitemap, crawlSitemapResult } from "../src/engine/sitemap.js";
 import type { StorageAdapter } from "../src/storage/interface.js";
 
 const SIMPLE_SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
@@ -115,5 +115,47 @@ describe("crawlSitemap", () => {
 		const count = await crawlSitemap("example.com", "site-1", storage);
 
 		expect(count).toBe(0);
+	});
+});
+
+
+describe("complete crawl outcomes", () => {
+	beforeEach(() => vi.restoreAllMocks());
+
+	it("distinguishes an empty valid sitemap from a network failure", async () => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("<urlset/>"))
+			.mockRejectedValueOnce(new Error("offline"));
+		const storage = createMockStorage();
+		expect(await crawlSitemapResult("example.com", "site-1", storage)).toEqual({ status: "success", count: 0 });
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect(storage.upsertPages).not.toHaveBeenCalled();
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not write partial nested crawls", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(SITEMAP_INDEX))
+			.mockResolvedValueOnce(new Response(CHILD_SITEMAP_DOCS)).mockResolvedValueOnce(new Response("bad", { status: 503 }));
+		const storage = createMockStorage();
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect(storage.upsertPages).not.toHaveBeenCalled();
+	});
+
+	it("rejects cross-origin redirects before following them and oversized bodies", async () => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://127.0.0.1/secret" } }))
+			.mockResolvedValueOnce(new Response("x".repeat(1_000_001)));
+		const storage = createMockStorage();
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect(storage.upsertPages).not.toHaveBeenCalled();
+	});
+
+	it("rejects malformed and over-budget indexes", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("<urlset><url>"))
+			.mockResolvedValueOnce(new Response(`<sitemapindex>${Array.from({length: 6}, (_, i) => `<sitemap><loc>https://example.com/${i}.xml</loc></sitemap>`).join("")}</sitemapindex>`));
+		const storage = createMockStorage();
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect((await crawlSitemapResult("example.com", "site-1", storage)).status).toBe("failed");
+		expect(storage.upsertPages).not.toHaveBeenCalled();
 	});
 });

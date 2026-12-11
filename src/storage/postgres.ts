@@ -63,6 +63,8 @@ function isoStringOrNull(value: unknown): string | null {
 export class PostgresStorage implements StorageAdapter {
 	private sql: Sql;
 
+	readonly supportsVectorSearch = true;
+
 	constructor(databaseUrl?: string) {
 		const url = databaseUrl || getDatabaseUrl();
 		this.sql = neon(url, { fullResults: true });
@@ -1189,7 +1191,8 @@ export class PostgresStorage implements StorageAdapter {
 		// CI artifacts, not real installs — probing them burns budget.
 		const { rows } = await this.sql`
 			SELECT s.id, s.domain FROM sites s
-			WHERE s.domain NOT ILIKE '%.example.com'
+			WHERE s.verified_at IS NOT NULL
+				AND s.domain NOT ILIKE '%.example.com'
 				AND s.domain NOT LIKE 'smoke-%'
 				AND NOT EXISTS (
 					SELECT 1 FROM install_probes p

@@ -6,6 +6,8 @@ import { handleApiRequest } from "../src/lib/http/api-handler";
 import { proxy } from "../src/proxy";
 import { loginPage, logout } from "../src/lib/auth/login-handler";
 import { renderAdminMetrics } from "../src/lib/http/admin-view";
+import { getOtpChallengeStore, getStorage, resolveStorage } from "../src/lib/http/storage";
+import { MemoryOtpStore, PostgresOtpStore } from "../src/storage/otp";
 import type { PostgresStorage } from "../src/storage/postgres";
 import type { SiteRecord } from "../src/types";
 
@@ -45,9 +47,33 @@ afterEach(() => {
 	for (const key of authEnv) delete process.env[key];
 	delete process.env.DATABASE_URL;
 	delete process.env.POSTGRES_URL;
+	delete process.env.CRON_SECRET;
 });
 
 describe("Next Route Handler contracts", () => {
+	it("rejects unauthorized cron before storage and selects only verified due sites", async () => {
+		process.env.CRON_SECRET = "cron-secret";
+		const query = vi.fn(async (sql: string) => ({ rows: sql.includes("COUNT(*)::int AS n") ? [{ n: 0 }] : [], rowCount: 0 }));
+		const storage = {
+			getSql: () => ({ query }),
+			listSitesNeedingProbe: async () => [],
+			getLiveInstallCount: async () => 0,
+			getTotalSiteCount: async () => 0,
+		} as unknown as PostgresStorage;
+		for (const authorization of [undefined, "Bearer wrong"]) {
+			const headers = authorization ? { authorization } : undefined;
+			const response = await handleApiRequest(new Request("https://example.org/api/cron", { headers }), ["cron"], { storage });
+			expect(response.status).toBe(401);
+		}
+		expect(query).not.toHaveBeenCalled();
+		const response = await handleApiRequest(new Request("https://example.org/api/cron", {
+			headers: { authorization: "Bearer cron-secret" },
+		}), ["cron"], { storage });
+		expect(response.status).toBe(200);
+		const due = query.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("last_cron_at"));
+		expect(due).toHaveLength(2);
+		for (const sql of due) expect(sql).toMatch(/verified_at IS NOT NULL AND \(last_cron_at IS NULL OR/);
+	});
 	it("preserves health JSON, CORS, and security headers", async () => {
 		const request = new Request("https://agent404.bharath.sh/api/health", {
 			headers: { Origin: "https://docs.example.com" },
@@ -246,6 +272,41 @@ describe("branded auth and operator documents", () => {
 		expect(body).toContain("No data");
 		expect(body).toContain("Not enough data to evaluate");
 		expect(body).not.toContain(">0.0%<");
+	});
+});
+
+describe("Next storage selection", () => {
+	it("uses the Postgres URL alias with the same precedence as before", () => {
+		expect(getStorage()).toBeNull();
+		expect(getOtpChallengeStore()).toBeNull();
+		process.env.POSTGRES_URL = "postgresql://fixture:fixture@alias.example/db";
+		expect(resolveStorage()).toEqual({ kind: "postgres", url: process.env.POSTGRES_URL });
+		expect(getStorage()).not.toBeNull();
+		expect(getOtpChallengeStore()).toBeInstanceOf(PostgresOtpStore);
+		process.env.DATABASE_URL = "postgresql://fixture:fixture@primary.example/db";
+		expect(resolveStorage()).toEqual({ kind: "postgres", url: process.env.DATABASE_URL });
+	});
+
+	it("does not let stale memory challenge mutations invalidate a replacement", async () => {
+		vi.useFakeTimers();
+		try {
+			const store = new MemoryOtpStore();
+			const email = "fixture@example.test";
+			const [old] = await Promise.all([store.issueChallenge(email, "digest"), store.issueChallenge(email, "digest")]);
+			expect(old).not.toBeNull();
+			expect(await store.issueChallenge(email, "digest")).toBeNull();
+			vi.advanceTimersByTime(30_000);
+			const current = await store.issueChallenge(email, "digest");
+			expect(current).not.toBeNull();
+			expect(current).not.toBe(old);
+			await store.clearChallenge(email, old!);
+			expect(await store.recordChallengeFailure(email, old!)).toBeNull();
+			expect(await store.consumeChallenge(email, old!)).toBe(false);
+			expect(await store.readChallenge(email)).toMatchObject({ generation: current, attempts: 0 });
+			expect(await Promise.all([store.consumeChallenge(email, current!), store.consumeChallenge(email, current!)])).toEqual([true, false]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

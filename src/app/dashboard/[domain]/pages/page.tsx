@@ -21,7 +21,7 @@ export default async function IndexedPagesRoute({ params, searchParams }: Props)
 	const site = await context.storage.getOwnedSiteByDomain(domain, context.owner.sub).catch(() => null);
 	if (!site) notFound();
 	let page;
-	try { page = await context.storage.getIndexedPagePage(site.id, { query, cursor, limit: 40 }); }
+	try { page = await context.storage.getIndexedPagePage(site.id, { query, cursor, limit: 40 }, site); }
 	catch (error) { console.error("Indexed page inventory load failed", error); return <DashboardUnavailable />; }
 
 	const base = new URLSearchParams(); if (query) base.set("q", query);

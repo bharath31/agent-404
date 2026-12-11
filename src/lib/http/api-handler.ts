@@ -9,7 +9,7 @@ import { registerPage, pruneStalePages } from "../../engine/indexer";
 import { findSuggestions } from "../../engine/matcher";
 import { scoreCleanStatus, scoreJsonLd, scoreLinkHeaders, READINESS_WEIGHTS } from "../../engine/readiness-score";
 import { getCachedSuggest, invalidateSuggestCache, setCachedSuggest } from "../../engine/suggest-cache";
-import { crawlSitemap } from "../../engine/sitemap";
+import { crawlSitemap, crawlSitemapResult } from "../../engine/sitemap";
 import { normalizeDeadUrl, pathHint } from "../../engine/url-normalize";
 import { proveDomainOwnership, verificationTxtName, wellKnownUrl } from "../../engine/domain-verify";
 import { isDisposableSmokeDomain } from "../disposable-smoke-domain";
@@ -20,7 +20,10 @@ import { urlBelongsToSite } from "../site-host";
 import { pruneSuggestionLogs, rollupSuggestionDay, utcDayStart } from "../suggestion-rollups";
 import { getCronSecret } from "../../config";
 import { PostgresStorage } from "../../storage/postgres";
-import type { InstallProbe, SiteRecord, StandingAuditReport } from "../../types";
+import { D1Storage, isStorageNotPortedError } from "../../storage/d1-sites";
+import { runD1Cron } from "./d1-cron";
+import type { StorageAdapter } from "../../storage/interface";
+import type { InstallProbe, PageRecord, SiteRecord, StandingAuditReport } from "../../types";
 import {
 	attachRolledCookie,
 	authenticateApiKey,
@@ -45,7 +48,7 @@ export function verificationInstructions(domain: string, token: string) {
 	};
 }
 
-function storageFor(request: Request): PostgresStorage | Response {
+function storageFor(request: Request): StorageAdapter | Response {
 	return getStorage() || json(request, SERVICE_UNAVAILABLE, 503);
 }
 
@@ -93,7 +96,7 @@ async function ownerForMutation(request: Request): Promise<RequestOwner | Respon
 
 async function apiCredential(
 	request: Request,
-	storage: PostgresStorage,
+	storage: StorageAdapter,
 	mode: "read" | "write",
 	verified = false,
 ): Promise<ApiCredential | Response> {
@@ -103,7 +106,7 @@ async function apiCredential(
 	return credential;
 }
 
-async function handleSites(request: Request, segments: string[], storage: PostgresStorage): Promise<Response> {
+async function handleSites(request: Request, segments: string[], storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 10);
 	if (limit.response) return limit.response;
 	const ownerOrResponse = await ownerForMutation(request);
@@ -146,7 +149,7 @@ async function handleSites(request: Request, segments: string[], storage: Postgr
 	} else if (request.method === "GET" && segments.length === 3 && segments[2] === "stats") {
 		const site = await storage.getSite(segments[1]);
 		if (!site || site.ownerSub !== owner.ownerSub) response = json(request, { error: "Site not found" }, 404, limit.headers);
-		else response = json(request, { siteId: site.id, domain: site.domain, verified: Boolean(site.verifiedAt), ...(await storage.getStats(site.id)) }, 200, limit.headers);
+		else response = json(request, { siteId: site.id, domain: site.domain, verified: Boolean(site.verifiedAt), ...(await storage.getStats(site.id, site)) }, 200, limit.headers);
 	} else if (request.method === "POST" && segments.length === 3 && segments[2] === "reindex") {
 		const site = await storage.getSite(segments[1]);
 		if (!site || site.ownerSub !== owner.ownerSub) response = json(request, { error: "Site not found" }, 404, limit.headers);
@@ -155,8 +158,10 @@ async function handleSites(request: Request, segments: string[], storage: Postgr
 			const queued = await storage.requestSiteReindex(site.id, owner.ownerSub);
 			if (!queued) return attachRolledCookie(json(request, { error: "Site not found" }, 404, limit.headers), owner);
 			schedule(async () => {
-				await crawlSitemap(queued.domain, queued.id, storage);
-				await storage.completeSiteReindex(queued.id);
+				const result = await crawlSitemapResult(queued.domain, queued.id, storage, site);
+				if (result.status !== "success") return;
+				if (storage.completeSiteReindexIfCurrent) await storage.completeSiteReindexIfCurrent(site);
+				else await storage.completeSiteReindex(queued.id);
 			});
 			response = json(request, { ok: true, siteId: site.id, status: "queued" }, 202, limit.headers);
 		}
@@ -170,7 +175,7 @@ async function handleSites(request: Request, segments: string[], storage: Postgr
 
 async function handleCreateSite(
 	request: Request,
-	storage: PostgresStorage,
+	storage: StorageAdapter,
 	ownerSub: string,
 	readBody?: { domain?: string },
 	headers?: Headers,
@@ -192,10 +197,15 @@ async function handleCreateSite(
 	try {
 		const site = await storage.createSite(domain, ownerSub);
 		if (isDisposableSmokeDomain(domain) && !site.verifiedAt) {
-			await storage.markVerified(site.id);
-			site.verifiedAt = new Date().toISOString();
+			if (storage.markVerifiedIfCurrent) {
+				const verified = await storage.markVerifiedIfCurrent(site);
+				if (verified) Object.assign(site, verified);
+			} else {
+				await storage.markVerified(site.id);
+				site.verifiedAt = new Date().toISOString();
+			}
 		}
-		if (site.verifiedAt) schedule(() => crawlSitemap(domain, site.id, storage));
+		if (site.verifiedAt) schedule(() => crawlSitemap(domain, site.id, storage, site));
 		schedule(() => trackFunnelEvent(storage, "site_registered", domain, { siteId: site.id }));
 		return json(request, publicSite(site, true), 201, headers);
 	} catch (error) {
@@ -214,7 +224,7 @@ async function handleCreateSite(
 	}
 }
 
-async function handleVerify(request: Request, storage: PostgresStorage, owner: RequestOwner, id: string, headers: Headers) {
+async function handleVerify(request: Request, storage: StorageAdapter, owner: RequestOwner, id: string, headers: Headers) {
 	const site = await storage.getSite(id);
 	if (!site || site.ownerSub !== owner.ownerSub) return json(request, { error: "Site not found" }, 404, headers);
 	if (site.verifiedAt) return json(request, { ok: true, verified: true, domain: site.domain }, 200, headers);
@@ -222,12 +232,15 @@ async function handleVerify(request: Request, storage: PostgresStorage, owner: R
 	if (!ok) return json(request, {
 		error: "Ownership not proven", verification: verificationInstructions(site.domain, site.verificationToken),
 	}, 400, headers);
-	await storage.markVerified(site.id);
-	schedule(() => crawlSitemap(site.domain, site.id, storage));
+	const verified = storage.markVerifiedIfCurrent
+		? await storage.markVerifiedIfCurrent(site)
+		: (await storage.markVerified(site.id), site);
+	if (!verified) return json(request, { error: "Site changed; retry verification." }, 409, headers);
+	schedule(() => crawlSitemap(verified.domain, verified.id, storage, verified));
 	return json(request, { ok: true, verified: true, domain: site.domain }, 200, headers);
 }
 
-async function handleReclaimStart(request: Request, storage: PostgresStorage, headers: Headers) {
+async function handleReclaimStart(request: Request, storage: StorageAdapter, headers: Headers) {
 	const body = await readJson<{ domain?: string }>(request, {});
 	const domain = body.domain ? normalizeDomain(body.domain) : null;
 	if (!domain) return json(request, { error: "Invalid domain format" }, 400, headers);
@@ -245,7 +258,7 @@ async function handleReclaimStart(request: Request, storage: PostgresStorage, he
 	}, 200, headers);
 }
 
-async function handleReclaimComplete(request: Request, storage: PostgresStorage, owner: RequestOwner, headers: Headers) {
+async function handleReclaimComplete(request: Request, storage: StorageAdapter, owner: RequestOwner, headers: Headers) {
 	const body = await readJson<{ domain?: string; confirm?: boolean | string }>(request, {});
 	const domain = body.domain ? normalizeDomain(body.domain) : null;
 	if (!domain) return json(request, { error: "Invalid domain format" }, 400, headers);
@@ -267,12 +280,15 @@ async function handleReclaimComplete(request: Request, storage: PostgresStorage,
 	if (!(await proveDomainOwnership(domain, site.reclaimToken))) return json(request, {
 		error: "Ownership not proven", verification: verificationInstructions(domain, site.reclaimToken),
 	}, 400, headers);
-	const updated = await storage.reclaimSite(site.id, owner.ownerSub);
-	schedule(() => crawlSitemap(updated.domain, updated.id, storage));
+	const updated = storage.reclaimSiteIfCurrent
+		? await storage.reclaimSiteIfCurrent(site, owner.ownerSub)
+		: await storage.reclaimSite(site.id, owner.ownerSub);
+	if (!updated) return json(request, { error: "Site changed; retry reclaim." }, 409, headers);
+	schedule(() => crawlSitemap(updated.domain, updated.id, storage, updated));
 	return json(request, { ok: true, id: updated.id, domain: updated.domain, apiKey: updated.apiKey, publicKey: updated.publicKey, verified: true }, 200, headers);
 }
 
-async function handleRotateKey(request: Request, storage: PostgresStorage, owner: RequestOwner, id: string, kind: string, headers: Headers) {
+async function handleRotateKey(request: Request, storage: StorageAdapter, owner: RequestOwner, id: string, kind: string, headers: Headers) {
 	if (kind !== "secret" && kind !== "public") return json(request, { error: "Key kind must be secret or public" }, 400, headers);
 	const site = await storage.getSite(id);
 	if (!site || site.ownerSub !== owner.ownerSub) return json(request, { error: "Site not found" }, 404, headers);
@@ -286,7 +302,7 @@ async function handleRotateKey(request: Request, storage: PostgresStorage, owner
 	}, 409, headers);
 }
 
-async function handleDeleteSite(request: Request, storage: PostgresStorage, owner: RequestOwner, id: string, headers: Headers) {
+async function handleDeleteSite(request: Request, storage: StorageAdapter, owner: RequestOwner, id: string, headers: Headers) {
 	const body = await readJson<{ domain?: string; confirmation?: string }>(request, {});
 	const confirmation = typeof body.domain === "string" ? body.domain : body.confirmation;
 	const site = await storage.getSite(id);
@@ -296,7 +312,7 @@ async function handleDeleteSite(request: Request, storage: PostgresStorage, owne
 	return deleted ? json(request, { ok: true, deleted: true, domain: site.domain }, 200, headers) : json(request, { error: "Site not found" }, 404, headers);
 }
 
-async function handleRegister(request: Request, storage: PostgresStorage): Promise<Response> {
+async function handleRegister(request: Request, storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 60);
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write", true);
@@ -319,11 +335,11 @@ async function handleRegister(request: Request, storage: PostgresStorage): Promi
 		description: body.description || "",
 		headings: JSON.stringify(body.headings || []),
 		contentHash: body.contentHash || null,
-	});
-	schedule(() => recordFollowOnFetch(storage, auth.siteId, body.url as string));
+	}, auth.site);
+	schedule(() => recordFollowOnFetch(storage, auth.siteId, body.url as string, undefined, undefined, auth.site));
 	if (!result.skipped) schedule(async () => {
-		const stats = await storage.getStats(auth.siteId);
-		if (stats.pageCount === 1) await trackFunnelEvent(storage, "install_verified", auth.site.domain, { siteId: auth.siteId, url: body.url });
+		const stats = await storage.getStats(auth.siteId, auth.site, request.headers.get("x-api-key") || undefined);
+		if (stats.pageCount === 1) await trackFunnelEvent(storage, "install_verified", auth.site.domain, { siteId: auth.siteId, url: body.url }, auth.site);
 	});
 	return json(request, { ok: true, skipped: result.skipped }, 200, limit.headers);
 }
@@ -334,44 +350,54 @@ type SuggestionPayload = {
 	jsonLd: unknown;
 };
 
-async function generateSuggestions(storage: PostgresStorage, siteId: string, rawUrl: string, userAgent?: string): Promise<SuggestionPayload> {
+async function generateSuggestions(storage: StorageAdapter, siteId: string, rawUrl: string, userAgent?: string, snapshot?: SiteRecord, credential?: string): Promise<SuggestionPayload> {
 	const deadUrl = normalizeDeadUrl(rawUrl);
-	const cached = getCachedSuggest(siteId, deadUrl) as SuggestionPayload | null;
+	// D1 site IDs survive reclaim. Do not share cache entries across ownership
+	// generations; disable this best-effort cache until it can be validated
+	// against the live generation at the point of use.
+	const cached = storage instanceof D1Storage ? null : getCachedSuggest(siteId, deadUrl) as SuggestionPayload | null;
 	if (cached) {
-		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent));
+		schedule(() => logSuggestions(storage, siteId, deadUrl, cached, userAgent, snapshot));
 		return cached;
 	}
-	const deadUrlEmbedding = await generateDeadUrlEmbedding(deadUrl);
-	let pages;
-	if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
-	else {
-		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl) });
-		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500 });
+	// Dispatch on vector capability *before* generating any embedding. D1 is
+	// lexical-only, so even with embedding credentials configured the suggest
+	// path never calls the embedding API and never runs a vector lookup.
+	let deadUrlEmbedding: number[] | null = null;
+	let pages: PageRecord[] | undefined;
+	if (storage.supportsVectorSearch) {
+		deadUrlEmbedding = await generateDeadUrlEmbedding(deadUrl);
+		if (deadUrlEmbedding) pages = await storage.searchByEmbedding(siteId, deadUrlEmbedding, 20);
+	}
+	if (!pages) {
+		pages = await storage.getPages(siteId, { limit: 500, pathHint: pathHint(deadUrl), snapshot, credential });
+		if (pages.length < 5) pages = await storage.getPages(siteId, { limit: 500, snapshot, credential });
 	}
 	const suggestions = findSuggestions(deadUrl, pages, deadUrlEmbedding);
 	const payload = { deadUrl, suggestions, jsonLd: buildJsonLd(suggestions) };
-	schedule(() => logSuggestions(storage, siteId, deadUrl, payload, userAgent));
-	setCachedSuggest(siteId, deadUrl, payload);
+	schedule(() => logSuggestions(storage, siteId, deadUrl, payload, userAgent, snapshot));
+	if (!(storage instanceof D1Storage)) setCachedSuggest(siteId, deadUrl, payload);
 	return payload;
 }
 
-async function logSuggestions(storage: PostgresStorage, siteId: string, deadUrl: string, payload: unknown, userAgent?: string): Promise<void> {
+async function logSuggestions(storage: StorageAdapter, siteId: string, deadUrl: string, payload: unknown, userAgent?: string, snapshot?: SiteRecord): Promise<void> {
 	const suggestions = (payload as { suggestions?: Array<{ url: string; score: number; matchType: string }> }).suggestions;
 	if (!suggestions?.length) return;
 	const suggestedUrls = suggestions.map((suggestion) => suggestion.url);
 	await Promise.all([
-		recordSuggestionServedEvent(storage, siteId, deadUrl, suggestedUrls, userAgent),
+		recordSuggestionServedEvent(storage, siteId, deadUrl, suggestedUrls, userAgent, undefined, snapshot),
 		storage.recordSuggestionServed(
 			siteId,
 			deadUrl,
 			suggestedUrls,
 			JSON.stringify(suggestions.map((suggestion) => suggestion.score)),
 			JSON.stringify(suggestions.map((suggestion) => suggestion.matchType)),
+			snapshot,
 		).catch(() => undefined),
 	]);
 }
 
-async function handleSuggest(request: Request, storage: PostgresStorage): Promise<Response> {
+async function handleSuggest(request: Request, storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 60);
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "read", true);
@@ -383,10 +409,10 @@ async function handleSuggest(request: Request, storage: PostgresStorage): Promis
 		return json(request, { error: request.method === "GET" ? "url query parameter is required" : "url is required" }, 400, limit.headers);
 	}
 	if (url.length > 2048) return json(request, { error: "url too long" }, 400, limit.headers);
-	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined);
+	const payload = await generateSuggestions(storage, auth.siteId, url, request.headers.get("user-agent") || undefined, auth.site, request.headers.get("x-api-key") || undefined);
 	const headers = new Headers(limit.headers);
 	appendVary(headers, "Accept, Origin, x-api-key");
-	headers.set("Cache-Control", request.method === "GET"
+	headers.set("Cache-Control", storage instanceof D1Storage ? "private, no-store" : request.method === "GET"
 		? "public, max-age=60, s-maxage=300, stale-while-revalidate=60"
 		: "private, no-cache");
 	if (payload.suggestions.length) {
@@ -395,22 +421,22 @@ async function handleSuggest(request: Request, storage: PostgresStorage): Promis
 	return json(request, payload, 200, headers);
 }
 
-async function handleAnalyze(request: Request, storage: PostgresStorage): Promise<Response> {
+async function handleAnalyze(request: Request, storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 300_000, 2);
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write", true);
 	if (auth instanceof Response) return addHeaders(auth, limit.headers);
-	const pages = await storage.getPages(auth.siteId);
+	const pages = await storage.getPages(auth.siteId, { snapshot: auth.site, credential: request.headers.get("x-api-key") || undefined });
 	if (!pages.length) return json(request, { error: "No pages indexed for this site" }, 400, limit.headers);
 	return json(request, await analyzeSite(pages.map((page) => ({ url: page.url, title: page.title })), auth.site.domain), 200, limit.headers);
 }
 
-async function handleInstallStatus(request: Request, storage: PostgresStorage): Promise<Response> {
+async function handleInstallStatus(request: Request, storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 30);
 	if (limit.response) return limit.response;
 	const auth = await apiCredential(request, storage, "write");
 	if (auth instanceof Response) return addHeaders(auth, limit.headers);
-	const stats = await storage.getStats(auth.siteId);
+	const stats = await storage.getStats(auth.siteId, auth.site, request.headers.get("x-api-key") || undefined);
 	const domainVerified = Boolean(auth.site.verifiedAt);
 	const installVerified = stats.pageCount > 0;
 	const warning = installVerified ? null : domainVerified
@@ -453,7 +479,7 @@ export function auditOgSvg(report: StandingAuditReport): string {
 	return `<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg"><rect width="1200" height="630" fill="#000"/><rect x="72" y="72" width="1056" height="486" rx="20" fill="#0A0A0A" stroke="#2A2A2A"/><text x="112" y="140" fill="#8F8F8F" font-family="monospace" font-size="22">AGENT-404 · RECOVERY AUDIT</text><text x="112" y="230" fill="#EDEDED" font-family="sans-serif" font-size="48" font-weight="700">${escapeXml(report.domain)}</text><text x="112" y="390" fill="${signal}" font-family="sans-serif" font-size="132" font-weight="700">${report.score}</text><text x="390" y="350" fill="${signal}" font-family="monospace" font-size="24">${status}</text><text x="390" y="400" fill="#8F8F8F" font-family="monospace" font-size="20">404 → matcher → Link / JSON-LD → destination</text><text x="112" y="520" fill="#666" font-family="sans-serif" font-size="18">agent404.bharath.sh</text></svg>`;
 }
 
-async function handleAudit(request: Request, segments: string[], storage: PostgresStorage): Promise<Response> {
+async function handleAudit(request: Request, segments: string[], storage: StorageAdapter): Promise<Response> {
 	const max = request.method === "POST" && segments.length === 1 ? 10 : 30;
 	const limit = withRateLimit(request, 60_000, max);
 	if (limit.response) return limit.response;
@@ -510,7 +536,7 @@ async function handleAudit(request: Request, segments: string[], storage: Postgr
 	return json(request, report, 200, limit.headers);
 }
 
-async function handleFunnel(request: Request, storage: PostgresStorage | undefined): Promise<Response> {
+async function handleFunnel(request: Request, storage: StorageAdapter | undefined): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 60);
 	if (limit.response) return limit.response;
 	const body = await readJson<{ domain?: string }>(request, {});
@@ -518,7 +544,7 @@ async function handleFunnel(request: Request, storage: PostgresStorage | undefin
 	return json(request, { ok: true }, 200, limit.headers);
 }
 
-async function handleDashboardProbe(request: Request, storage: PostgresStorage): Promise<Response> {
+async function handleDashboardProbe(request: Request, storage: StorageAdapter): Promise<Response> {
 	const limit = withRateLimit(request, 60_000, 5);
 	if (limit.response) return limit.response;
 	const ownerOrResponse = await ownerForMutation(request);
@@ -543,7 +569,10 @@ async function handleDashboardProbe(request: Request, storage: PostgresStorage):
 		linkHeader: result.comparison.current.headers[0] ?? null,
 		summary: result.summary, source: "manual",
 	};
-	schedule(() => storage.saveInstallProbe(probe));
+	schedule(async () => {
+		if (storage.saveInstallProbeForGeneration) await storage.saveInstallProbeForGeneration(probe, site);
+		else await storage.saveInstallProbe(probe);
+	});
 	return attachRolledCookie(json(request, {
 		ok: true,
 		probe: { ...probe, id: undefined, headers: result.headersSnippet, bodySnippet: result.bodySnippet },
@@ -555,7 +584,7 @@ function cronAuthorized(request: Request): boolean {
 	return Boolean(secret && request.headers.get("authorization") === `Bearer ${secret}`);
 }
 
-async function handleAdmin(request: Request, segments: string[], storage: PostgresStorage): Promise<Response> {
+async function handleAdmin(request: Request, segments: string[], storage: StorageAdapter): Promise<Response> {
 	if (!cronAuthorized(request)) return json(request, { error: "Unauthorized" }, 401);
 	const endpoint = segments[1];
 	if (endpoint === "metrics") {
@@ -594,16 +623,15 @@ async function applyEmbeddingBatch(
 }
 
 async function handleCron(request: Request, storage: PostgresStorage): Promise<Response> {
-	if (!cronAuthorized(request)) return json(request, { error: "Unauthorized" }, 401);
 	const sql = storage.getSql();
 	const budgetMs = 18_000;
 	const started = Date.now();
 	const { rows: backlogRows } = await sql.query(
-		`SELECT COUNT(*)::int AS n FROM sites WHERE last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours'`, [],
+		`SELECT COUNT(*)::int AS n FROM sites WHERE verified_at IS NOT NULL AND (last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours')`, [],
 	);
 	const remainingAtStart = Number(backlogRows[0]?.n ?? 0);
 	const { rows } = await sql.query(
-		`SELECT id, domain FROM sites WHERE last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours' ORDER BY last_cron_at NULLS FIRST LIMIT 15`, [],
+		`SELECT id, domain FROM sites WHERE verified_at IS NOT NULL AND (last_cron_at IS NULL OR last_cron_at < NOW() - INTERVAL '20 hours') ORDER BY last_cron_at NULLS FIRST LIMIT 15`, [],
 	);
 	const results: Array<{ domain: string; crawled: number; pruned: number; backfilled: number }> = [];
 	let stoppedForBudget = false;
@@ -611,7 +639,9 @@ async function handleCron(request: Request, storage: PostgresStorage): Promise<R
 		if (Date.now() - started > budgetMs) { stoppedForBudget = true; break; }
 		const siteId = row.id as string;
 		const domain = row.domain as string;
-		const crawled = await crawlSitemap(domain, siteId, storage);
+		const crawl = await crawlSitemapResult(domain, siteId, storage);
+		if (crawl.status !== "success") continue;
+		const crawled = crawl.count;
 		const pruned = await pruneStalePages(storage, siteId, 30);
 		let backfilled = 0;
 		const { rows: nullPages } = await sql.query(
@@ -677,7 +707,7 @@ async function handleCron(request: Request, storage: PostgresStorage): Promise<R
 	return json(request, response);
 }
 
-export type ApiHandlerDependencies = { storage?: PostgresStorage | null };
+export type ApiHandlerDependencies = { storage?: StorageAdapter | null };
 
 export async function handleApiRequest(
 	request: Request,
@@ -697,6 +727,9 @@ export async function handleApiRequest(
 		if (segments[0] === "demo" && segments[1] === "sitemap" && request.method === "GET") {
 			return handleDemoSitemap(request);
 		}
+		if (segments.length === 1 && segments[0] === "cron" && request.method === "GET" && !cronAuthorized(request)) {
+			return json(request, { error: "Unauthorized" }, 401);
+		}
 		const injected = dependencies && "storage" in dependencies ? dependencies.storage : undefined;
 		const storageOrResponse = dependencies && "storage" in dependencies
 			? injected || json(request, SERVICE_UNAVAILABLE, 503)
@@ -711,9 +744,13 @@ export async function handleApiRequest(
 		if (segments[0] === "audit" && (request.method === "GET" || request.method === "POST")) return handleAudit(request, segments, storage);
 		if (segments[0] === "dashboard" && segments[1] === "probe" && request.method === "POST") return handleDashboardProbe(request, storage);
 		if (segments[0] === "admin" && request.method === "GET") return handleAdmin(request, segments, storage);
-		if (segments.length === 1 && segments[0] === "cron" && request.method === "GET") return handleCron(request, storage);
+		if (segments.length === 1 && segments[0] === "cron" && request.method === "GET") {
+			if (storage instanceof D1Storage) return json(request, await runD1Cron(storage));
+			return handleCron(request, storage as PostgresStorage);
+		}
 		return json(request, { error: "Not found" }, 404);
 	} catch (error) {
+		if (isStorageNotPortedError(error)) return json(request, SERVICE_UNAVAILABLE, 503);
 		return internalError(request, error);
 	}
 }

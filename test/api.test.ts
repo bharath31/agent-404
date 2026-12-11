@@ -26,6 +26,9 @@ class MemoryStorage implements StorageAdapter {
 	auditReports = new Map<string, StandingAuditReport>();
 	private nextPageId = 1;
 
+	// In-memory tests exercise the lexical matcher, not pgvector.
+	supportsVectorSearch = false;
+
 	async createSite(domain: string, ownerSub: string): Promise<SiteRecord> {
 		if (this.sites.find((s) => s.domain === domain)) {
 			throw new Error("unique constraint violation: duplicate domain");

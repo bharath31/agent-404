@@ -26,6 +26,13 @@ import type {
 } from "../data/dashboard";
 
 export interface StorageAdapter {
+	/**
+	 * True only for the pgvector-backed Postgres adapter. The lexical matcher
+	 * is always available; this flag gates the optional vector generation,
+	 * vector lookup, and backfill path so the D1 adapter can dispatch straight
+	 * to lexical matching before any embedding call is made.
+	 */
+	readonly supportsVectorSearch: boolean;
 	createSite(domain: string, ownerSub: string): Promise<SiteRecord>;
 	getSite(id: string): Promise<SiteRecord | null>;
 	getSiteByApiKey(apiKey: string): Promise<SiteRecord | null>;
@@ -34,6 +41,11 @@ export interface StorageAdapter {
 	/** Owner-scoped lookup used by domain dashboard routes to avoid tenant enumeration. */
 	getOwnedSiteByDomain(domain: string, ownerSub: string): Promise<SiteRecord | null>;
 	markVerified(id: string): Promise<void>;
+	/** Atomic D1 proof transitions; null means the proof snapshot is stale. */
+	markVerifiedIfCurrent?(site: SiteRecord): Promise<SiteRecord | null>;
+	reclaimSiteIfCurrent?(site: SiteRecord, ownerSub: string): Promise<SiteRecord | null>;
+	upsertCrawlPages?(site: SiteRecord, pages: Pick<PageRecord, "url" | "title" | "description" | "headings">[]): Promise<void>;
+	completeSiteReindexIfCurrent?(site: SiteRecord): Promise<void>;
 	rotateReclaimToken(id: string): Promise<string>;
 	reclaimSite(id: string, ownerSub: string): Promise<SiteRecord>;
 	listSitesByOwner(ownerSub: string): Promise<SiteRecord[]>;
@@ -41,8 +53,8 @@ export interface StorageAdapter {
 	listSiteSummaries(ownerSub: string): Promise<SiteSummary[]>;
 	claimSite(domain: string, apiKey: string, ownerSub: string): Promise<SiteRecord | null>;
 	getSiteOverview(domain: string, ownerSub: string): Promise<SiteOverview | null>;
-	getActivityPage(siteId: string, opts?: ActivityPageOptions): Promise<ActivityPage>;
-	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions): Promise<IndexedPagePage>;
+	getActivityPage(siteId: string, opts?: ActivityPageOptions, snapshot?: SiteRecord): Promise<ActivityPage>;
+	getIndexedPagePage(siteId: string, opts?: IndexedPagePageOptions, snapshot?: SiteRecord): Promise<IndexedPagePage>;
 	getSiteInstallation(domain: string, ownerSub: string): Promise<SiteInstallation | null>;
 	getSiteSettings(domain: string, ownerSub: string): Promise<SiteSettings | null>;
 	rotateSiteKey(
@@ -67,6 +79,7 @@ export interface StorageAdapter {
 			contentHash?: string | null;
 		},
 		embedding?: number[] | null,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	upsertPages(
 		siteId: string,
@@ -75,9 +88,9 @@ export interface StorageAdapter {
 		})[],
 		embeddings?: (number[] | null)[],
 	): Promise<void>;
-	getPages(siteId: string, opts?: { limit?: number; pathHint?: string }): Promise<PageRecord[]>;
-	getPageContentHash(siteId: string, url: string): Promise<string | null>;
-	touchPage(siteId: string, url: string): Promise<void>;
+	getPages(siteId: string, opts?: { limit?: number; pathHint?: string; snapshot?: SiteRecord; credential?: string }): Promise<PageRecord[]>;
+	getPageContentHash(siteId: string, url: string, snapshot?: SiteRecord): Promise<string | null>;
+	touchPage(siteId: string, url: string, snapshot?: SiteRecord): Promise<void>;
 	searchByEmbedding(siteId: string, embedding: number[], limit: number): Promise<PageRecord[]>;
 	deleteStalePagesOlderThan(siteId: string, cutoff: string): Promise<number>;
 
@@ -87,8 +100,9 @@ export interface StorageAdapter {
 		suggestedUrls: string[],
 		scores?: string,
 		matchTypes?: string,
+		snapshot?: SiteRecord,
 	): Promise<void>;
-	getStats(siteId: string): Promise<SiteStats>;
+	getStats(siteId: string, snapshot?: SiteRecord, credential?: string): Promise<SiteStats>;
 	getSuggestionLogs(siteId: string, limit: number): Promise<SuggestionLog[]>;
 	getMatchQualityStats(siteId: string): Promise<MatchQualityStats>;
 
@@ -101,6 +115,7 @@ export interface StorageAdapter {
 		step: FunnelStep,
 		domain?: string,
 		metadata?: Record<string, unknown>,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	/** Aggregate conversion metrics across all funnel stages, computed from durable storage. */
 	getFunnelMetrics(): Promise<FunnelConversionMetrics>;
@@ -123,6 +138,7 @@ export interface StorageAdapter {
 		agentCategory: AgentCategory,
 		userAgent?: string,
 		clientHash?: string,
+		snapshot?: SiteRecord,
 	): Promise<void>;
 	/**
 	 * BAT-61: correlate a follow-on page fetch with a recent unrecovered
@@ -135,6 +151,7 @@ export interface StorageAdapter {
 		fetchedUrl: string,
 		windowMs: number,
 		clientHash?: string,
+		snapshot?: SiteRecord,
 	): Promise<RecoveryEvent | null>;
 	/** BAT-61: aggregate recovery rate statistics from durable storage. */
 	getRecoveryRateStats(siteId?: string): Promise<RecoveryRateStats>;
@@ -148,6 +165,8 @@ export interface StorageAdapter {
 	 * install is actually serving recovery. See migrations/0011_install_probes.sql.
 	 */
 	saveInstallProbe(probe: InstallProbe): Promise<void>;
+	/** Persist only if the authorized site generation is still current. */
+	saveInstallProbeForGeneration?(probe: InstallProbe, site: SiteRecord): Promise<boolean>;
 	getLatestInstallProbe(siteId: string): Promise<InstallProbe | null>;
 	/** Sites whose latest probe is missing or older than maxAgeHours, stalest first. */
 	listSitesNeedingProbe(

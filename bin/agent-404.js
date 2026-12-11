@@ -42,11 +42,17 @@ function deriveProbePath(seed) {
 }
 async function probeClaudeBotResponse(domain, path = deriveProbePath()) {
   const cleanDomain = domain.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase();
-  if (isBlockedInternalHost(cleanDomain)) {
+  let origin;
+  try {
+    origin = new URL(`https://${cleanDomain}`);
+    if (origin.host !== cleanDomain || origin.username || origin.password || isBlockedInternalHost(origin.hostname)) throw new Error();
+  } catch {
     throw new Error("Invalid or blocked domain");
   }
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const targetUrl = `https://${cleanDomain}${normalizedPath}`;
+  const target = new URL(normalizedPath, origin);
+  if (target.origin !== origin.origin || target.username || target.password) throw new Error("Invalid probe path");
+  const targetUrl = target.href;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6e3);
   try {
@@ -57,9 +63,36 @@ async function probeClaudeBotResponse(domain, path = deriveProbePath()) {
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
       },
       signal: controller.signal,
-      redirect: "follow"
+      redirect: "manual"
     });
-    const text = await res.text().catch(() => "");
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      throw new Error("Probe redirect refused");
+    }
+    if (Number(res.headers.get("content-length")) > 1e6) {
+      await res.body?.cancel();
+      throw new Error("Probe response too large");
+    }
+    const reader = res.body?.getReader();
+    const chunks = [];
+    let size = 0;
+    if (reader) for (; ; ) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 1e6) {
+        await reader.cancel();
+        throw new Error("Probe response too large");
+      }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const text = new TextDecoder().decode(bytes);
     const bodySnippet = text.slice(0, 500);
     const linkHeader = res.headers.get("link") || "";
     const hasLinkHeaders = linkHeader.toLowerCase().includes("rel=alternate") || linkHeader.toLowerCase().includes('rel="alternate"');

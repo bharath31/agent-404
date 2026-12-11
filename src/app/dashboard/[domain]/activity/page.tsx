@@ -35,7 +35,7 @@ export default async function ActivityPageRoute({ params, searchParams }: Props)
 	let overview;
 	try {
 		[activity, overview] = await Promise.all([
-			context.storage.getActivityPage(site.id, { range, agent, outcome, query: search, cursor, limit: 30 }),
+			context.storage.getActivityPage(site.id, { range, agent, outcome, query: search, cursor, limit: 30 }, site),
 			context.storage.getSiteOverview(domain, context.owner.sub),
 		]);
 	} catch (error) { console.error("Activity load failed", error); return <DashboardUnavailable />; }

@@ -1,0 +1,26 @@
+# The D1 migration is incomplete. This workflow validates only; it must not
+# apply remote migrations or deploy until the full release and staging gates pass.
+name: Validate Cloudflare Workers
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: validate-workers-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - run: npm run build:workers
+      - run: npm run test:workers
