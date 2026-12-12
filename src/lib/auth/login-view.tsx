@@ -9,8 +9,51 @@ export type LoginViewOptions = {
   unavailable?: boolean;
 };
 
+const themeBoot = `(() => {
+  try {
+    const saved = localStorage.getItem('a404-theme');
+    const theme = saved === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  } catch (_) {}
+})();`;
+
 const styles = String.raw`
-*{box-sizing:border-box}html{color-scheme:light dark}body{margin:0;min-height:100vh;background:#ffffff;color:#0a0a0a;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:-0.01em}.shell{min-height:100vh;display:grid;grid-template-rows:auto 1fr}.top{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fff}.brand{color:inherit;text-decoration:none;font-weight:600;font-size:14px;letter-spacing:-0.02em;display:inline-flex;align-items:center;gap:8px}.brand b{width:28px;height:28px;border-radius:6px;background:#0a0a0a;color:#fff;display:grid;place-items:center;font-size:11px}.back{color:#666;text-decoration:none;font-size:13px}.back:hover{color:#0a0a0a}.main{display:grid;place-items:start center;padding:56px 20px}.card{width:min(100%,420px);border-radius:16px;background:#fff;border:1px solid #eaeaea}.content{padding:32px}.eyebrow{margin:0 0 12px;color:#666;font-size:12px;font-weight:500}h1{margin:0;color:#0a0a0a;font-size:22px;line-height:1.2;letter-spacing:-0.03em;font-weight:600}p{margin:8px 0 0;color:#666;font-size:14px;line-height:1.6}.destination{color:#0a0a0a}.form{display:grid;gap:14px;margin-top:24px}.field{display:grid;gap:6px}label{color:#0a0a0a;font-size:13px;font-weight:500}input{width:100%;height:44px;border-radius:999px;background:#f5f5f5;border:none;color:#0a0a0a;padding:0 16px;font-size:14px;outline:0}input::placeholder{color:#999}input:focus{box-shadow:inset 0 0 0 1px #0a0a0a;background:#fff}.code{font-size:18px;letter-spacing:0.2em;text-align:center}.button{height:44px;border:none;border-radius:999px;background:#0a0a0a;color:#fff;font-weight:550;font-size:14px;cursor:pointer}.button:hover{background:#1c1c1c}.button:active{transform:scale(0.97)}.error{margin:16px 0 0;border-radius:8px;background:#fef2f2;color:#b91c1c;padding:10px 12px;font-size:13px}.secondary{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:20px;padding-top:16px;background:#fafafa;border-radius:8px;padding:14px 14px 0 14px;padding-top:14px}.linkButton{border:0;background:transparent;color:#666;padding:0;font-size:13px;cursor:pointer;text-decoration:none}.linkButton:hover{color:#0a0a0a}.security{color:#999;font-size:11px;margin-top:18px}.hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:520px){.top{padding:0 16px}.main{padding:32px 14px}.content{padding:24px 20px}.secondary{flex-direction:column;align-items:flex-start}}@media(prefers-color-scheme:dark){body{background:#000;color:#ededed}.top{background:#0a0a0a}.brand{color:#fafafa}.card{background:#111111;border-color:#222}.back,p{color:#a3a3a3}.back:hover,.linkButton:hover{color:#ededed}label{color:#ededed}input{background:#1c1c1c;color:#fafafa}input:focus{box-shadow:inset 0 0 0 1px #fafafa;background:#000}.button{background:#fafafa;color:#111}.button:hover{background:#fff}.error{background:#1c1111;color:#ffb4ab}.secondary{background:#0a0a0a}.linkButton{color:#a3a3a3}}
+:root{--canvas:#fbfbfd;--surface:#ffffff;--surface-subtle:#f3f4f7;--surface-strong:#e9ebf1;--ink:#0e1512;--ink-2:#38414f;--muted:#55605c;--muted-2:#6b7488;--border:#e5e7ee;--border-strong:#cdd2dd;--signal:#137a46;--signal-bright:#15854f;--signal-soft:#e1f4ea;--on-signal:#ffffff;--danger:#c64146;--danger-soft:#fae8e9;--font-sans:"Instrument Sans","Instrument Sans Variable",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+:root[data-theme="dark"]{--canvas:#0b100d;--surface:#101613;--surface-subtle:#1a221d;--surface-strong:#232d27;--ink:#e7efe9;--ink-2:#b6c6bd;--muted:#a0b1a6;--muted-2:#7b8b80;--border:#242e28;--border-strong:#3a463e;--signal:#3ecf8e;--signal-bright:#5ce0a5;--signal-soft:#0e241a;--on-signal:#06251a;--danger:#f07277;--danger-soft:#2d1416}
+*{box-sizing:border-box}
+html{background:var(--canvas)}
+body{margin:0;min-height:100vh;background:radial-gradient(900px 420px at 80% -10%,rgba(19,122,70,0.06),transparent 60%),var(--canvas);color:var(--ink);font-family:var(--font-sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;letter-spacing:-0.01em}
+.shell{min-height:100vh;display:grid;grid-template-rows:auto 1fr}
+.top{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(20px,5vw,56px);border-bottom:1px solid var(--border)}
+.brand{color:inherit;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:-0.02em;display:inline-flex;align-items:center;gap:10px}
+.brand b{width:26px;height:26px;border-radius:6px;background:var(--signal);color:var(--on-signal);display:grid;place-items:center;font-size:14px;font-weight:600;line-height:1}
+.back{color:var(--muted);text-decoration:none;font-size:13px;transition:color .18s}
+.back:hover{color:var(--ink)}
+.main{display:grid;place-items:start center;padding:clamp(40px,9vw,88px) 20px}
+.card{width:min(100%,420px);border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:0 1px 2px rgba(10,16,32,.04),0 12px 32px -22px rgba(10,16,32,.2)}
+.content{padding:34px}
+.eyebrow{margin:0 0 14px;font-family:var(--font-mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--signal)}
+h1{margin:0;color:var(--ink);font-size:24px;line-height:1.15;letter-spacing:-.03em;font-weight:600}
+p{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
+.destination{color:var(--ink)}
+.form{display:grid;gap:16px;margin-top:26px}
+.field{display:grid;gap:7px}
+label{color:var(--ink);font-size:13px;font-weight:550}
+input{width:100%;height:46px;border-radius:10px;background:var(--surface-subtle);border:1px solid transparent;color:var(--ink);padding:0 16px;font-size:14px;outline:0;transition:border-color .15s,background .15s}
+input::placeholder{color:var(--muted-2)}
+input:focus{border-color:var(--signal);background:var(--surface);box-shadow:0 0 0 3px var(--signal-soft)}
+.code{font-size:18px;letter-spacing:.2em;text-align:center;font-family:var(--font-mono)}
+.button{height:46px;border:none;border-radius:10px;background:var(--signal);color:var(--on-signal);font-weight:600;font-size:14px;cursor:pointer;transition:background .15s,transform .1s}
+.button:hover{background:var(--signal-bright)}
+.button:active{transform:scale(.98)}
+.error{margin:16px 0 0;border-radius:10px;background:var(--danger-soft);color:var(--danger);padding:10px 12px;font-size:13px}
+.secondary{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:22px;padding-top:16px;border-top:1px solid var(--border)}
+.linkButton{border:0;background:transparent;color:var(--muted);padding:0;font-size:13px;cursor:pointer;text-decoration:none;transition:color .15s}
+.linkButton:hover{color:var(--signal)}
+.security{color:var(--muted-2);font-size:11px;margin-top:22px}
+.hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:520px){.top{padding:0 16px}.main{padding:32px 14px}.content{padding:24px 20px}.secondary{flex-direction:column;align-items:flex-start}}
 `;
 
 function LoginDocument({ state = "email", email = "", error = "", returnTo = "/dashboard", unavailable = false }: LoginViewOptions) {
@@ -23,17 +66,23 @@ function LoginDocument({ state = "email", email = "", error = "", returnTo = "/d
         <meta name="color-scheme" content="light dark" />
         <title>Sign in — agent-404</title>
         <meta name="description" content="Sign in to the agent-404 dashboard." />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
         <style>{styles}</style>
       </head>
       <body>
         <div className="shell">
           <header className="top">
-            <a className="brand" href="/" aria-label="agent-404 home"><b>404</b> agent-404</a>
+            <a className="brand" href="/" aria-label="agent-404 home"><b>↳</b> agent-404</a>
             <a className="back" href="/">Back to home</a>
           </header>
           <main className="main">
             <section className="card" aria-labelledby="login-title">
               <div className="content">
+                <p className="eyebrow">{unavailable ? "Unavailable" : codeState ? "Verification" : "Sign in"}</p>
                 <h1 id="login-title">{unavailable ? "Sign-in unavailable" : codeState ? "Check your inbox" : "Sign in"}</h1>
                 <p>{unavailable
                   ? "Authentication is not configured for this deployment."

@@ -232,8 +232,8 @@ describe("branded auth and operator documents", () => {
 		expect(response.status).toBe(200);
 		expect(body).toContain('action="/auth/login/code"');
 		expect(body.toLowerCase()).toContain('autocomplete="email"');
-		expect(body).toContain("#fafafa");
-		expect(body).toContain("prefers-color-scheme:dark");
+		expect(body).toContain("#137a46");
+		expect(body).toContain("data-theme");
 	});
 
 	it("clears both current and compatibility sessions on logout", () => {
