@@ -236,10 +236,10 @@
   height: 40px;
   margin-right: 6px;
   padding: 0 18px;
-  background: var(--ink);
+  background: var(--signal);
   border: none;
   border-radius: 999px;
-  color: var(--surface-raised);
+  color: var(--on-signal);
   font-size: 14px;
   font-weight: 550;
   cursor: pointer;
@@ -596,7 +596,7 @@
   background: transparent;
   border: none;
   border-radius: 999px;
-  color: var(--muted-2);
+  color: var(--code-soft);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -610,12 +610,12 @@
 }
 
 .integrationTabs button:hover {
-  color: var(--surface);
+  color: var(--code-text);
 }
 
 .integrationTabs .activeTab {
-  background: var(--surface-strong);
-  color: var(--surface-raised);
+  background: var(--surface-raised);
+  color: var(--ink);
   font-weight: 550;
 }
 
