@@ -8,12 +8,12 @@
   --page-surface: var(--surface-raised);
   --page-subtle: var(--surface);
   --page-ink: var(--ink);
-  --page-muted: #525252;
-  --page-tone: #f5f5f5;
-  --page-tone-strong: #ececec;
-  --page-accent: #0a0a0a;
-  --page-accent-ink: #ffffff;
-  --page-signal: #0a0a0a;
+  --page-muted: var(--muted-2);
+  --page-tone: var(--surface-subtle);
+  --page-tone-strong: var(--surface-strong);
+  --page-accent: var(--signal);
+  --page-accent-ink: var(--on-signal);
+  --page-signal: var(--signal);
   min-height: 100svh;
   background: var(--page-canvas);
   color: var(--page-ink);
@@ -83,8 +83,8 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  background: #0a0a0a;
-  color: #ffffff;
+  background: var(--signal);
+  color: var(--on-signal);
   border-radius: 6px;
   font-size: 11px;
   font-weight: 650;
@@ -122,22 +122,22 @@
 
 .publicNav .navButton,
 .primaryButton {
-  background: #0a0a0a;
-  color: #ffffff;
+  background: var(--signal);
+  color: var(--on-signal);
 }
 
 .publicNav .navButton:hover,
 .primaryButton:hover {
-  background: #1c1c1c;
+  background: var(--signal-bright);
 }
 
 .secondaryButton {
-  background: #f5f5f5;
-  color: #0a0a0a;
+  background: var(--surface-subtle);
+  color: var(--ink);
 }
 
 .secondaryButton:hover {
-  background: #ececec;
+  background: var(--surface-strong);
 }
 
 /* --------------------------------------------------------------------------
@@ -197,15 +197,15 @@
   align-items: center;
   width: min(100%, 520px);
   height: 52px;
-  background: #ffffff;
-  border: 1px solid #e5e5e5; /* taste-skill-ignore: real form field */
+  background: var(--surface-raised);
+  border: 1px solid var(--surface-strong); /* taste-skill-ignore: real form field */
   border-radius: 12px;
   overflow: hidden;
   transition: border-color 140ms ease;
 }
 
 .domainForm:focus-within {
-  border-color: #0a0a0a;
+  border-color: var(--ink);
 }
 
 .formProtocol {
@@ -229,17 +229,17 @@
 }
 
 .domainForm input::placeholder {
-  color: #a3a3a3;
+  color: var(--muted-2);
 }
 
 .domainForm button {
   height: 40px;
   margin-right: 6px;
   padding: 0 18px;
-  background: #0a0a0a;
+  background: var(--ink);
   border: none;
   border-radius: 999px;
-  color: #ffffff;
+  color: var(--surface-raised);
   font-size: 14px;
   font-weight: 550;
   cursor: pointer;
@@ -248,7 +248,7 @@
 }
 
 .domainForm button:hover {
-  background: #1c1c1c;
+  background: var(--surface-strong);
 }
 
 .domainForm button:active {
@@ -264,7 +264,7 @@
 }
 
 .formError {
-  color: #b91c1c;
+  color: var(--danger);
 }
 
 .proofStrip {
@@ -292,11 +292,12 @@
 
 /* Hero evidence — data-ui fragment, real interface */
 .heroEvidence {
-  background: #ffffff;
-  border: 1px solid #e5e5e5; /* taste-skill-ignore: data-ui fragment */
-  border-radius: 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--code-line);
+  border-radius: 14px;
   overflow: hidden;
   margin-top: 16px;
+  box-shadow: 0 1px 2px rgba(10, 16, 32, 0.05), 0 30px 70px -50px rgba(10, 16, 32, 0.4);
 }
 
 .evidenceTopbar,
@@ -306,9 +307,10 @@
   justify-content: space-between;
   height: 40px;
   padding: 0 16px;
-  background: #fafafa;
+  background: transparent;
+  border-bottom: 1px solid var(--code-line);
   font-size: 12px;
-  color: var(--page-muted);
+  color: var(--code-soft);
 }
 
 .requestLine {
@@ -319,6 +321,7 @@
   min-height: 56px;
   padding: 0 16px;
   font-size: 13px;
+  color: var(--code-text);
 }
 
 .requestLine code {
@@ -327,17 +330,19 @@
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 13px;
+  color: var(--code-text);
 }
 
 .method {
   font-weight: 600;
   letter-spacing: -0.01em;
+  color: var(--code-accent);
 }
 
 .status404 {
   padding: 4px 8px;
-  background: #fef2f2;
-  color: #b91c1c;
+  background: rgba(240, 114, 119, 0.16);
+  color: #f07277;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 650;
@@ -347,7 +352,8 @@
 .traceRail {
   display: grid;
   padding: 12px 0 8px;
-  background: #fafafa;
+  background: transparent;
+  border-top: 1px solid var(--code-line);
 }
 
 .traceStep {
@@ -367,8 +373,8 @@
   width: 22px;
   height: 22px;
   margin: 0 auto;
-  background: #0a0a0a;
-  color: #ffffff;
+  background: var(--code-accent);
+  color: var(--code-bg);
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -387,6 +393,7 @@
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  color: var(--code-text);
 }
 
 .traceStep code {
@@ -396,26 +403,27 @@
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--page-muted);
+  color: var(--code-soft);
 }
 
 .traceDestination strong,
 .traceDestination code {
-  color: #0a0a0a;
+  color: var(--code-accent);
 }
 
 .traceDestination > span {
-  background: #0a0a0a;
+  background: var(--code-accent);
 }
 
 .responseEvidence {
   margin: 0;
   padding: 18px 16px;
-  background: #0a0a0a;
-  color: #e5e5e5;
+  background: var(--code-bg-2);
+  color: var(--code-text);
   font-size: 12.5px;
   line-height: 1.7;
   overflow-x: auto;
+  border-top: 1px solid var(--code-line);
 }
 
 .responseEvidence code {
@@ -434,7 +442,7 @@
   width: min(1120px, calc(100% - 48px));
   margin: 0 auto;
   padding: 20px 24px;
-  background: #fafafa;
+  background: var(--surface);
   border-radius: 12px;
   font-size: 13px;
   color: var(--page-muted);
@@ -515,7 +523,7 @@
 }
 
 .protocolGrid li {
-  background: #fafafa;
+  background: var(--surface);
   border-radius: 12px;
   padding: 24px 20px 24px;
   min-height: 220px;
@@ -559,18 +567,18 @@
   margin-top: 28px;
   font-size: 15px;
   font-weight: 600;
-  color: #0a0a0a;
-  background: #f5f5f5;
+  color: var(--ink);
+  background: var(--surface-subtle);
   padding: 8px 14px;
   border-radius: 999px;
 }
 
 .textLink:hover {
-  background: #ececec;
+  background: var(--surface-strong);
 }
 
 .integrationWorkbench {
-  background: #0a0a0a;
+  background: var(--ink);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -579,7 +587,7 @@
   display: flex;
   gap: 4px;
   padding: 8px;
-  background: #0a0a0a;
+  background: var(--ink);
   overflow-x: auto;
 }
 
@@ -588,7 +596,7 @@
   background: transparent;
   border: none;
   border-radius: 999px;
-  color: #a3a3a3;
+  color: var(--muted-2);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -602,28 +610,28 @@
 }
 
 .integrationTabs button:hover {
-  color: #fafafa;
+  color: var(--surface);
 }
 
 .integrationTabs .activeTab {
-  background: #262626;
-  color: #ffffff;
+  background: var(--surface-strong);
+  color: var(--surface-raised);
   font-weight: 550;
 }
 
 .codeTopline {
-  background: #111111;
-  color: #a3a3a3;
+  background: var(--surface);
+  color: var(--muted-2);
 }
 
 .codeTopline button {
   padding: 4px 10px;
-  border: 1px solid #262626; /* taste-skill-ignore: data-ui fragment */
+  border: 1px solid var(--surface-strong); /* taste-skill-ignore: data-ui fragment */
 }
 
 .codeTopline button:hover {
-  background: #1e1e1e;
-  color: #fafafa;
+  background: var(--surface-subtle);
+  color: var(--surface);
 }
 
 .codeBlock {
@@ -634,8 +642,8 @@
   font-size: 13px;
   line-height: 1.7;
   overflow: auto;
-  color: #e5e5e5;
-  background: #0a0a0a;
+  color: var(--surface-strong);
+  background: var(--ink);
 }
 
 /* --------------------------------------------------------------------------
@@ -651,22 +659,22 @@
 
 .operatingGrid article {
   padding: 28px 24px;
-  background: #fafafa;
+  background: var(--surface);
   border-radius: 12px;
   min-height: 240px;
 }
 
 .operatingGrid article:nth-child(2) {
-  background: #f5f5f5;
+  background: var(--surface-subtle);
 }
 
 .operatingGrid article:nth-child(3) {
-  background: #0a0a0a;
-  color: #fafafa;
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .operatingGrid article:nth-child(3) p {
-  color: #a3a3a3;
+  color: var(--muted-2);
 }
 
 .operatingGrid h3 {
@@ -693,7 +701,7 @@
 }
 
 .operatingGrid article:nth-child(3) .label {
-  color: #a3a3a3;
+  color: var(--muted-2);
 }
 
 /* --------------------------------------------------------------------------
@@ -704,7 +712,7 @@
   width: min(1120px, calc(100% - 48px));
   margin: 96px auto 0;
   padding: 64px 32px;
-  background: #fafafa;
+  background: var(--surface);
   border-radius: 16px;
   text-align: left;
   display: grid;

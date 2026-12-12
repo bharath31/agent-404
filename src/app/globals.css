@@ -1,27 +1,59 @@
+/* agent-404 — light paper, near-black ink, one forest-green seal. Code panels stay dark. */
+
 :root {
-  --canvas: #ffffff;
-  --surface: #fafafa;
+  color-scheme: light;
+
+  /* surfaces (light paper) */
+  --canvas: #fbfbfd;
+  --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-subtle: #f5f5f5;
-  --surface-strong: #ebebeb;
-  --ink: #0a0a0a;
-  --muted: #666666;
-  --muted-2: #999999;
-  --border: #eaeaea;
-  --border-strong: #d4d4d4;
-  --signal: #0a0a0a;
-  --signal-bright: #262626;
-  --signal-soft: #f5f5f5;
+  --surface-subtle: #f3f4f7;
+  --surface-strong: #e9ebf1;
+
+  /* text (near-black ink, then soft, then muted) */
+  --ink: #0e1512;
+  --ink-2: #38414f;
+  --muted: #55605c;
+  --muted-2: #6b7488;
+
+  /* hairlines */
+  --border: #e5e7ee;
+  --border-strong: #cdd2dd;
+
+  /* forest green seal — links, active states, primary action */
+  --signal: #137a46;
+  --signal-bright: #15854f;
+  --signal-soft: #e1f4ea;
+  --on-signal: #ffffff;
+
   --warning: #9a600f;
   --warning-soft: #fff8e6;
-  --danger: #b91c1c;
-  --danger-soft: #fef2f2;
-  --info: #0a0a0a;
-  --info-soft: #f5f5f5;
-  --shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.08);
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  --danger: #c64146;
+  --danger-soft: #fae8e9;
+  --info: #137a46;
+  --info-soft: #e1f4ea;
+
+  /* dark code / terminal panels (kept dark on purpose) */
+  --code-bg: #0b1411;
+  --code-bg-2: #0e1512;
+  --code-line: rgba(211, 224, 218, 0.1);
+  --code-text: #d3e0da;
+  --code-soft: #8b96ad;
+  --code-accent: #3ecf8e;
+
+  --terminal-bg: #0b1411;
+  --terminal-raised: #101c16;
+  --terminal-fg: #a9b8b1;
+  --terminal-ink: #d3e0da;
+  --terminal-ok: #3ecf8e;
+  --terminal-warn: #fbbf24;
+
+  --shadow-menu: 0 12px 32px rgba(10, 16, 32, 0.08);
+  --shadow-panel: 0 1px 2px rgba(10, 16, 32, 0.04), 0 12px 32px -22px rgba(10, 16, 32, 0.18);
+
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
   --rail-width: 260px;
   --topbar-height: 60px;
   --radius-sm: 6px;
@@ -31,27 +63,43 @@
 }
 
 :root[data-theme="dark"] {
-  --canvas: #0a0a0a;
-  --surface: #111111;
-  --surface-raised: #171717;
-  --surface-subtle: #1e1e1e;
-  --surface-strong: #262626;
-  --ink: #fafafa;
-  --muted: #a3a3a3;
-  --muted-2: #737373;
-  --border: #262626;
-  --border-strong: #404040;
-  --signal: #fafafa;
-  --signal-bright: #e5e5e5;
-  --signal-soft: #1e1e1e;
+  color-scheme: dark;
+
+  --canvas: #0b100d;
+  --surface: #101613;
+  --surface-raised: #151c18;
+  --surface-subtle: #1a221d;
+  --surface-strong: #232d27;
+
+  --ink: #e7efe9;
+  --ink-2: #b6c6bd;
+  --muted: #a0b1a6;
+  --muted-2: #7b8b80;
+
+  --border: #242e28;
+  --border-strong: #3a463e;
+
+  --signal: #3ecf8e;
+  --signal-bright: #5ce0a5;
+  --signal-soft: #0e241a;
+  --on-signal: #06251a;
+
   --warning: #efad4f;
   --warning-soft: #2b1e0b;
   --danger: #f07277;
   --danger-soft: #2d1416;
-  --info: #fafafa;
-  --info-soft: #1e1e1e;
-  --shadow-menu: 0 28px 72px rgba(0, 0, 0, 0.62);
-  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.02);
+  --info: #3ecf8e;
+  --info-soft: #0e241a;
+
+  --code-bg: #0b1411;
+  --code-bg-2: #0e1512;
+  --code-line: rgba(211, 224, 218, 0.1);
+  --code-text: #d3e0da;
+  --code-soft: #8b96ad;
+  --code-accent: #3ecf8e;
+
+  --shadow-menu: 0 28px 72px rgba(0, 0, 0, 0.62), 0 4px 16px rgba(0, 0, 0, 0.34);
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.02), 0 18px 42px rgba(0, 0, 0, 0.12);
 }
 
 * {
@@ -60,24 +108,23 @@
 
 html {
   background: var(--canvas);
-  color-scheme: light;
   scrollbar-gutter: stable;
-}
-
-html[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 body {
   margin: 0;
-  background: var(--canvas);
   color: var(--ink);
+  background:
+    radial-gradient(1100px 520px at 82% -12%, rgba(19, 122, 70, 0.05), transparent 60%),
+    var(--canvas);
+  background-attachment: fixed;
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   letter-spacing: -0.01em;
+  overflow-x: hidden;
 }
 
 button,
@@ -106,13 +153,28 @@ button {
 }
 
 ::selection {
-  background: #e5e5e5;
-  color: #0a0a0a;
+  background: var(--signal-soft);
+  color: var(--ink);
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--signal);
   outline-offset: 2px;
+}
+
+/* Editorial display type — large and tight, the way Nominee sets it. */
+h1 {
+  font-size: clamp(40px, 6.4vw, 76px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+}
+
+h2 {
+  font-size: clamp(28px, 4vw, 42px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 600;
 }
 
 .sr-only {
@@ -130,6 +192,16 @@ button {
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* A small label above a heading, in the accent colour. */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--signal);
+  margin-bottom: 18px;
 }
 
 @keyframes a404-skeleton {

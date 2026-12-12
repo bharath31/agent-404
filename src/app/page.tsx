@@ -16,7 +16,7 @@ export default function LandingPage() {
     <main className={styles.publicPage}>
       <header className={styles.publicNav}>
         <Link className={styles.brand} href="/" aria-label="agent-404 home">
-          <span className={styles.brandMark}>404</span>
+          <span className={styles.brandMark}>↳</span>
           <span>agent-404</span>
         </Link>
         <nav aria-label="Primary navigation">
