@@ -28,12 +28,12 @@ describe("Next dashboard UI", () => {
 
 	it("defines the approved light/dark tokens and reduced-motion fallback", async () => {
 		const css = await readFile(new URL("../src/app/globals.css", import.meta.url), "utf8");
-		expect(css).toContain("--canvas: #ffffff");
-		expect(css).toContain("--signal: #0a0a0a");
-		expect(css).toContain('--canvas: #0a0a0a');
-		expect(css).toContain("--signal: #fafafa");
-		expect(css).toContain("Inter");
-		expect(css).toContain("SF Mono");
+		expect(css).toContain("--canvas: #fbfbfd");
+		expect(css).toContain("--signal: #137a46");
+		expect(css).toContain('--canvas: #0b100d');
+		expect(css).toContain("--signal: #3ecf8e");
+		expect(css).toContain("Instrument Sans Variable");
+		expect(css).toContain("IBM Plex Mono");
 		expect(css).toContain("prefers-reduced-motion: reduce");
 	});
 
