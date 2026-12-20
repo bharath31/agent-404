@@ -28,12 +28,12 @@ body{margin:0;min-height:100vh;background:radial-gradient(900px 420px at 80% -10
 .top{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(20px,5vw,56px);border-bottom:1px solid var(--border)}
 .brand{color:inherit;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:-0.02em;display:inline-flex;align-items:center;gap:10px}
 .brand b{width:26px;height:26px;border-radius:6px;background:var(--signal);color:var(--on-signal);display:grid;place-items:center;font-size:14px;font-weight:600;line-height:1}
-.back{color:var(--muted);text-decoration:none;font-size:13px;transition:color .18s}
+.back{display:inline-flex;align-items:center;min-height:28px;color:var(--muted);text-decoration:none;font-size:13px;transition:color .18s}
 .back:hover{color:var(--ink)}
 .main{display:grid;place-items:start center;padding:clamp(40px,9vw,88px) 20px}
 .card{width:min(100%,420px);border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:0 1px 2px rgba(10,16,32,.04),0 12px 32px -22px rgba(10,16,32,.2)}
 .content{padding:34px}
-.eyebrow{margin:0 0 14px;font-family:var(--font-mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--signal)}
+.eyebrow{margin:0 0 14px;font-family:var(--font-mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--signal)}
 h1{margin:0;color:var(--ink);font-size:24px;line-height:1.15;letter-spacing:-.03em;font-weight:600}
 p{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
 .destination{color:var(--ink)}
@@ -51,7 +51,7 @@ input:focus{border-color:var(--signal);box-shadow:0 0 0 3px var(--signal-soft)}
 .secondary{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:22px;padding-top:16px;border-top:1px solid var(--border)}
 .linkButton{border:0;background:transparent;color:var(--muted);padding:0;font-size:13px;cursor:pointer;text-decoration:none;transition:color .15s}
 .linkButton:hover{color:var(--signal)}
-.security{color:var(--muted-2);font-size:11px;margin-top:22px}
+.security{color:var(--muted-2);font-size:12px;margin-top:22px}
 .hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:520px){.top{padding:0 16px}.main{padding:32px 14px}.content{padding:24px 20px}.secondary{flex-direction:column;align-items:flex-start}}
 `;
