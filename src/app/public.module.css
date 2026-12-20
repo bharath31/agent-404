@@ -123,18 +123,19 @@
   transition: transform 100ms ease-out;
 }
 
-.publicNav .navButton,
-.primaryButton {
+.publicPage .navButton,
+.publicPage .primaryButton {
   background: var(--signal);
   color: var(--on-signal);
 }
 
-.publicNav .navButton:hover,
-.primaryButton:hover {
+.publicPage .navButton:hover,
+.publicPage .primaryButton:hover {
   background: var(--signal-bright);
+  color: var(--on-signal);
 }
 
-.secondaryButton {
+.publicPage .secondaryButton {
   background: var(--surface-subtle);
   color: var(--ink);
 }
@@ -599,7 +600,7 @@
   background: transparent;
   border: none;
   border-radius: 999px;
-  color: var(--code-soft);
+  color: var(--muted);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -677,7 +678,7 @@
 }
 
 .operatingGrid article:nth-child(3) p {
-  color: var(--muted-2);
+  color: var(--surface-strong);
 }
 
 .operatingGrid h3 {
@@ -704,7 +705,7 @@
 }
 
 .operatingGrid article:nth-child(3) .label {
-  color: var(--muted-2);
+  color: var(--surface-strong);
 }
 
 /* --------------------------------------------------------------------------
