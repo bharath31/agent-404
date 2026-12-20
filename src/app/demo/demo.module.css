@@ -434,6 +434,9 @@
 }
 
 .suggestionMain a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   overflow: hidden;
   color: var(--ink);
   font-size: 13px;
@@ -441,6 +444,10 @@
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.suggestionMain a:hover {
+  color: var(--signal);
 }
 
 .suggestionMain code {

@@ -600,7 +600,7 @@
   background: transparent;
   border: none;
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--code-soft);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -631,11 +631,12 @@
 .codeTopline button {
   padding: 4px 10px;
   border: 1px solid var(--surface-strong); /* taste-skill-ignore: data-ui fragment */
+  color: var(--muted);
 }
 
 .codeTopline button:hover {
   background: var(--surface-subtle);
-  color: var(--surface);
+  color: var(--ink);
 }
 
 .codeBlock {
