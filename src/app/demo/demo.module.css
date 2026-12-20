@@ -59,6 +59,9 @@
 }
 
 .nav nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   color: var(--muted);
   font-size: 13px;
   text-decoration: none;
