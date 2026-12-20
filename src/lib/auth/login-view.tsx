@@ -40,9 +40,9 @@ p{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
 .form{display:grid;gap:16px;margin-top:26px}
 .field{display:grid;gap:7px}
 label{color:var(--ink);font-size:13px;font-weight:550}
-input{width:100%;height:46px;border-radius:10px;background:var(--surface-subtle);border:1px solid transparent;color:var(--ink);padding:0 16px;font-size:14px;outline:0;transition:border-color .15s,background .15s}
+input{width:100%;height:46px;border-radius:10px;background:var(--surface);border:1px solid var(--border-strong);color:var(--ink);padding:0 16px;font-size:14px;outline:0;transition:border-color .15s,background .15s,box-shadow .15s}
 input::placeholder{color:var(--muted-2)}
-input:focus{border-color:var(--signal);background:var(--surface);box-shadow:0 0 0 3px var(--signal-soft)}
+input:focus{border-color:var(--signal);box-shadow:0 0 0 3px var(--signal-soft)}
 .code{font-size:18px;letter-spacing:.2em;text-align:center;font-family:var(--font-mono)}
 .button{height:46px;border:none;border-radius:10px;background:var(--signal);color:var(--on-signal);font-weight:600;font-size:14px;cursor:pointer;transition:background .15s,transform .1s}
 .button:hover{background:var(--signal-bright)}

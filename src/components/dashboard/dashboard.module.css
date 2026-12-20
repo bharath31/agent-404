@@ -924,7 +924,7 @@
 
 .metricStrip dt {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -937,7 +937,7 @@
 
 .metricStrip small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .noData {
@@ -966,7 +966,7 @@
   gap: 14px;
   margin-bottom: 8px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chartLegend span {
@@ -1022,7 +1022,7 @@
 
 .chartLabel {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .chartEmpty {
@@ -1130,7 +1130,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--surface-raised);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border);
 }
@@ -1150,7 +1150,7 @@
 .traceStage p {
   margin: 0 0 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 550;
 }
 
@@ -1159,7 +1159,7 @@
   overflow: hidden;
   width: 100%;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
@@ -1222,7 +1222,7 @@
 .activityTable th,
 .pagesTable th {
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
   color: var(--muted);
   padding: 10px 12px;
@@ -1436,7 +1436,7 @@
 
 .siteMetrics span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .siteMetrics strong {
@@ -1511,7 +1511,7 @@
   border-radius: 999px;
   background: var(--surface-subtle);
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1826,7 +1826,7 @@
 
 .recommendationIndex {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1864,7 +1864,7 @@
   border-radius: 999px;
   background: var(--surface-subtle);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2130,7 +2130,7 @@
   border-radius: 999px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
 }
 
@@ -2159,7 +2159,7 @@
   border-radius: 999px;
   background: var(--surface-subtle);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .stagedFlow strong {

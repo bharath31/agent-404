@@ -43,7 +43,7 @@
   border-radius: 6px;
   background: var(--signal);
   color: var(--on-signal);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -125,7 +125,7 @@
 }
 
 .railHeading small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -156,7 +156,7 @@
 .scenarioRail > button code {
   overflow: hidden;
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
@@ -168,7 +168,7 @@
   gap: 7px;
   margin-top: auto;
   padding: 14px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -273,7 +273,7 @@
   padding: 4px 8px;
   background: var(--danger-soft);
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   color: var(--danger);
 }
@@ -318,7 +318,7 @@
 }
 
 .auditScore span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -415,7 +415,7 @@
 }
 
 .rank {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 550;
 }
@@ -445,7 +445,7 @@
   margin-top: 4px;
   overflow: hidden;
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
