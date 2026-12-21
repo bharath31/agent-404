@@ -8,13 +8,16 @@ const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
 const integrations = {
 	next: {
 		label: "Next.js",
-		file: "proxy.ts",
+		file: "middleware.ts",
 		code: `import { agent404 } from "@agent404/next";
 
-export const proxy = agent404({
-  publicKey: process.env.AGENT404_PUBLIC_KEY!,
-  siteId: process.env.AGENT404_SITE_ID!,
-});`,
+export const middleware = agent404({
+  apiKey: process.env.AGENT404_PUBLIC_KEY!,
+});
+
+export const config = {
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+};`,
 	},
 	cloudflare: {
 		label: "Cloudflare",
@@ -22,19 +25,23 @@ export const proxy = agent404({
 		code: `import { agent404Worker } from "@agent404/cloudflare";
 
 export default agent404Worker({
-  publicKey: env.AGENT404_PUBLIC_KEY,
-  siteId: env.AGENT404_SITE_ID,
+  apiKey: "pk_...", // public, read-only
+  origin: "https://docs.example.com",
 });`,
 	},
 	express: {
 		label: "Express",
-		file: "app.ts",
-		code: `import { agent404Express } from "@agent404/express";
+		file: "server.ts",
+		code: `import { recoverExpress404 } from "@agent404/express";
 
-app.use(agent404Express({
-  publicKey: process.env.AGENT404_PUBLIC_KEY,
-  siteId: process.env.AGENT404_SITE_ID,
-}));`,
+app.use(async (req, res) => {
+  const recovered = await recoverExpress404(req, "<h1>Not Found</h1>", {
+    apiKey: process.env.AGENT404_PUBLIC_KEY!,
+  });
+  res.status(404);
+  recovered.headers.forEach((value, name) => res.setHeader(name, value));
+  res.send(await recovered.text());
+});`,
 	},
 	script: {
 		label: "Script tag",

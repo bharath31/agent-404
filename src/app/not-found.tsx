@@ -1,9 +1,21 @@
+import { headers } from "next/headers";
 import Link from "next/link";
+import { buildJsonLd } from "../../adapters/core";
+import { selfRecovery } from "../lib/self-recovery";
 import styles from "./not-found.module.css";
 
-export default function NotFound() {
+export default async function NotFound() {
+	const requestHeaders = await headers();
+	const pathname =
+		requestHeaders.get("x-next-pathname") ||
+		requestHeaders.get("x-matched-path") ||
+		requestHeaders.get("x-invoke-path") ||
+		"/";
+	const { suggestions, matched } = selfRecovery(pathname);
+	const jsonLd = JSON.stringify(buildJsonLd(suggestions)).replace(/</g, "\\u003c");
 	return (
 		<main className={styles.page}>
+			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
 			<nav>
 				<Link href="/" className={styles.brand}><span>404</span> agent-404</Link>
 			</nav>
@@ -16,16 +28,26 @@ export default function NotFound() {
 						verify.
 					</p>
 					<div className={styles.actions}>
-						<Link href="/">Product overview</Link>
-						<Link href="/demo">Live recovery inspector</Link>
-						<Link href="/dashboard">Dashboard</Link>
+						{suggestions.map((suggestion) => (
+							<Link key={suggestion.url} href={new URL(suggestion.url).pathname}>
+								{suggestion.title}
+							</Link>
+						))}
 					</div>
 				</div>
-				<div className={styles.trace} data-ui aria-label="Unresolved recovery trace">
-					<div><span>✓</span><strong>404 request</strong><code>current path</code></div>
-					<div><span>●</span><strong>Matcher</strong><code>no indexed match</code></div>
-					<div data-muted="true"><span>●</span><strong>Link / JSON-LD</strong><code>not attached</code></div>
-					<div data-muted="true"><span>→</span><strong>Destination</strong><code>choose a verified route</code></div>
+				<div className={styles.trace} data-ui aria-label="Recovery trace">
+					<div><span>✓</span><strong>404 request</strong><code>{pathname}</code></div>
+					<div>
+						<span>●</span>
+						<strong>Matcher</strong>
+						<code>{matched ? "suggestions attached" : "no indexed match — verified destinations"}</code>
+					</div>
+					<div><span>●</span><strong>Link / JSON-LD</strong><code>attached</code></div>
+					<div>
+						<span>→</span>
+						<strong>Destination</strong>
+						<code>{new URL(suggestions[0].url).pathname}</code>
+					</div>
 				</div>
 			</section>
 		</main>
