@@ -6,6 +6,7 @@ import {
 	rollSessionCookie,
 	sessionCookieString,
 } from "./auth/otp";
+import { isKnownPath, selfRecoveryLinkHeader } from "./lib/self-recovery";
 
 function databaseBacked(pathname: string): boolean {
 	if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return true;
@@ -39,6 +40,17 @@ export function proxy(request: NextRequest): NextResponse {
 	const pathname = request.nextUrl.pathname;
 	// Preflights remain available even while backing services are degraded.
 	if (request.method === "OPTIONS") return NextResponse.next();
+	// Dogfooding: unknown page paths will 404 in the app router, so attach the
+	// same Link recovery header the adapters emit, and forward the pathname so
+	// not-found.tsx can render matching JSON-LD + suggestion links.
+	if ((request.method === "GET" || request.method === "HEAD") && !isKnownPath(pathname)) {
+		const forwardedHeaders = new Headers(request.headers);
+		forwardedHeaders.set("x-next-pathname", pathname);
+		const response = NextResponse.next({ request: { headers: forwardedHeaders } });
+		const link = selfRecoveryLinkHeader(pathname);
+		if (link) response.headers.set("Link", link);
+		return response;
+	}
 	if (!databaseBacked(pathname)) return NextResponse.next();
 	const target = resolveStorage();
 	if (!target || (target.kind === "d1" && !target.db)) return unavailable(request);
